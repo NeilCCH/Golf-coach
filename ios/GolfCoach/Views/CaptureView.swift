@@ -6,6 +6,13 @@ struct CaptureView: View {
     @StateObject private var camera = CameraController()
     let onFinished: (URL, Double) -> Void
 
+    private func updateFramingContext(_ size: CGSize) {
+        camera.framingContext = .init(
+            screen: size,
+            angle: store.setup.cameraAngle,
+            leftHanded: store.setup.handedness == .left)
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -13,8 +20,17 @@ struct CaptureView: View {
             if camera.isAuthorized {
                 CameraPreview(session: camera.session)
                     .ignoresSafeArea()
-                FramingGuide()
-                    .allowsHitTesting(false)
+                GeometryReader { geo in
+                    FramingGuideView(
+                        angle: store.setup.cameraAngle,
+                        handedness: store.setup.handedness,
+                        framing: camera.framing,
+                        isRecording: camera.isRecording)
+                    .onAppear { updateFramingContext(geo.size) }
+                    .onChange(of: geo.size) { _, size in updateFramingContext(size) }
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
             } else if camera.permissionDenied {
                 VStack(spacing: 12) {
                     Text("需要相機權限才能錄影").font(.headline)
@@ -39,6 +55,11 @@ struct CaptureView: View {
                     .disabled(camera.isRecording)
 
                     Spacer()
+                    Text("\(store.setup.club)・\(store.setup.cameraAngle.label)")
+                        .font(.footnote)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.black.opacity(0.6), in: Capsule())
+                    Spacer()
                     if camera.frameRate > 0 {
                         Text("\(Int(camera.frameRate)) fps")
                             .font(.caption.weight(.semibold))
@@ -49,11 +70,13 @@ struct CaptureView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal)
 
-                Text(camera.isRecording ? "揮桿吧，收桿後按停止" : "\(store.setup.club)・\(store.setup.cameraAngle.label)")
-                    .font(.footnote)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(.black.opacity(0.6), in: Capsule())
+                if camera.isAuthorized {
+                    FramingStatusView(
+                        framing: camera.framing,
+                        aiAvailable: camera.liveFramingAvailable,
+                        isRecording: camera.isRecording)
+                    .padding(.top, 4)
+                }
 
                 Spacer()
 
@@ -93,34 +116,6 @@ struct CaptureView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(camera.errorMessage ?? "")
-        }
-    }
-}
-
-/// 拍攝輔助線：目標線與全身入鏡範圍
-struct FramingGuide: View {
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            ZStack {
-                Path { p in
-                    p.move(to: CGPoint(x: w / 2, y: h * 0.12))
-                    p.addLine(to: CGPoint(x: w / 2, y: h * 0.92))
-                }
-                .stroke(Color.yellow.opacity(0.8), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-
-                RoundedRectangle(cornerRadius: 24)
-                    .stroke(Color.white.opacity(0.5), lineWidth: 2)
-                    .frame(width: w * 0.62, height: h * 0.66)
-                    .position(x: w / 2, y: h * 0.52)
-
-                Text("全身與球桿都在框內・手機固定在手的高度")
-                    .font(.caption)
-                    .foregroundStyle(.white)
-                    .padding(6)
-                    .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-                    .position(x: w / 2, y: h * 0.88)
-            }
         }
     }
 }
