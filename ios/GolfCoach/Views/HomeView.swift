@@ -1,0 +1,188 @@
+import CoreTransferable
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct HomeView: View {
+    @EnvironmentObject private var store: ShotStore
+    @State private var path: [UUID] = []
+    @State private var showCamera = false
+    @State private var showSettings = false
+    @State private var pickedItem: PhotosPickerItem?
+    @State private var importing = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                Section {
+                    Button {
+                        showCamera = true
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("即時拍攝").font(.headline)
+                                Text("高速錄影，最長 \(Int(CameraController.maxRecordingSeconds)) 秒，一次一球")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "record.circle").foregroundStyle(.red)
+                        }
+                        .padding(.vertical, 6)
+                    }
+
+                    PhotosPicker(selection: $pickedItem, matching: .videos) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("上傳影片").font(.headline)
+                                Text("從相簿選一支揮桿影片").font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "photo.on.rectangle")
+                        }
+                        .padding(.vertical, 6)
+                    }
+                    .disabled(importing)
+                }
+
+                Section("拍攝設定") {
+                    SetupFields(setup: $store.setup)
+                }
+
+                Section("揮桿紀錄") {
+                    if store.shots.isEmpty {
+                        Text("還沒有紀錄。先拍一球或上傳一支影片。")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(store.shots) { shot in
+                        NavigationLink(value: shot.id) {
+                            ShotRow(shot: shot)
+                        }
+                    }
+                    .onDelete { indexSet in
+                        indexSet.map { store.shots[$0] }.forEach(store.delete)
+                    }
+                }
+            }
+            .navigationTitle("高球教練")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("設定")
+                }
+            }
+            .navigationDestination(for: UUID.self) { id in
+                ShotDetailView(shotID: id)
+            }
+            .overlay {
+                if importing {
+                    ProgressView("匯入影片中…")
+                        .padding()
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            CaptureView { url, fps in
+                showCamera = false
+                do {
+                    let shot = try store.addShot(tempVideo: url, source: .camera, frameRate: fps)
+                    path.append(shot.id)
+                } catch {
+                    errorMessage = "儲存影片失敗：\(error.localizedDescription)"
+                }
+            }
+            .environmentObject(store)
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
+        }
+        .onChange(of: pickedItem) { _, item in
+            guard let item else { return }
+            Task { await importVideo(item) }
+        }
+        .alert("發生問題", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func importVideo(_ item: PhotosPickerItem) async {
+        importing = true
+        defer {
+            importing = false
+            pickedItem = nil
+        }
+        do {
+            guard let video = try await item.loadTransferable(type: PickedVideo.self) else {
+                errorMessage = "無法讀取這支影片。"
+                return
+            }
+            let shot = try store.addShot(tempVideo: video.url, source: .library, frameRate: nil)
+            path.append(shot.id)
+        } catch {
+            errorMessage = "匯入失敗：\(error.localizedDescription)"
+        }
+    }
+}
+
+/// 從相簿取得的影片會先複製到暫存資料夾
+struct PickedVideo: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { video in
+            SentTransferredFile(video.url)
+        } importing: { received in
+            let ext = received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(ext)
+            try FileManager.default.copyItem(at: received.file, to: destination)
+            return PickedVideo(url: destination)
+        }
+    }
+}
+
+struct SetupFields: View {
+    @Binding var setup: ShotSetup
+
+    var body: some View {
+        Picker("球桿", selection: $setup.club) {
+            ForEach(ShotSetup.clubs, id: \.self) { Text($0).tag($0) }
+        }
+        Picker("慣用手", selection: $setup.handedness) {
+            ForEach(Handedness.allCases) { Text($0.label).tag($0) }
+        }
+        Picker("機位", selection: $setup.cameraAngle) {
+            ForEach(CameraAngle.allCases) { Text($0.label).tag($0) }
+        }
+        Picker("練習目標", selection: $setup.goal) {
+            ForEach(ShotSetup.goals, id: \.self) { Text($0).tag($0) }
+        }
+    }
+}
+
+struct ShotRow: View {
+    let shot: ShotRecord
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(shot.setup.club).font(.headline)
+                Text(shot.source.label).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text(shot.createdAt, format: .dateTime.month().day().hour().minute())
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let coach = shot.coach {
+                Text(coach.headline).font(.subheadline).foregroundStyle(Theme.amber)
+            } else if let ratio = shot.metrics?.tempoRatio {
+                Text(String(format: "節奏 %.1f : 1", ratio)).font(.subheadline)
+            } else {
+                Text("尚未分析").font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
