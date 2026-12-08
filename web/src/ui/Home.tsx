@@ -1,0 +1,136 @@
+import { useRef, useState } from "preact/hooks";
+import { CLUBS, GOALS, cameraAngleLabel, handednessLabel, sourceLabel } from "../types";
+import type { CameraAngle, Handedness, ShotRecord, ShotSetup } from "../types";
+import { MAX_RECORDING_SECONDS } from "./Capture";
+
+interface Props {
+  shots: ShotRecord[];
+  setup: ShotSetup;
+  onSetupChange: (s: ShotSetup) => void;
+  onImport: (blob: Blob) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}
+
+const isStandalone = () =>
+  matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+
+export function Home({ shots, setup, onSetupChange, onImport, onDelete }: Props) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const [showInstall, setShowInstall] = useState(!isStandalone());
+
+  const pickFile = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    setImporting(true);
+    try {
+      await onImport(file);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  return (
+    <div class="page">
+      <header class="header">
+        <div>
+          <p class="muted small">{new Date().toLocaleDateString("zh-TW", { month: "long", day: "numeric", weekday: "long" })}</p>
+          <h1>今天練什麼？</h1>
+        </div>
+        <a class="icon-button" href="#/settings" aria-label="設定">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></svg>
+        </a>
+      </header>
+
+      {showInstall && (
+        <div class="notice">
+          <span>在 iPhone 上：點 Safari 的「分享」→「加入主畫面」，之後就像 App 一樣從桌面開啟，練習場沒網路也能用。</span>
+          <button type="button" class="link" onClick={() => setShowInstall(false)}>關閉</button>
+        </div>
+      )}
+
+      <a class="hero" href="#/capture">
+        <span class="hero-dot" aria-hidden="true"><span /></span>
+        <span>
+          <strong>即時拍攝</strong>
+          <small>一次一球，最長 {MAX_RECORDING_SECONDS} 秒</small>
+        </span>
+      </a>
+
+      <button type="button" class="card-button" onClick={() => fileInput.current?.click()} disabled={importing}>
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="M21 15l-5-5L5 21" /></svg>
+        <span>
+          <strong>{importing ? "匯入中…" : "上傳影片"}</strong>
+          <small>從相簿選一支揮桿影片。用內建相機的「慢動作」錄，分析會更準</small>
+        </span>
+      </button>
+      <input ref={fileInput} type="file" accept="video/*" hidden onChange={pickFile} />
+
+      <section class="card">
+        <h2>拍攝設定</h2>
+        <div class="grid2">
+          <label>
+            球桿
+            <select value={setup.club} onChange={(e) => onSetupChange({ ...setup, club: e.currentTarget.value })}>
+              {CLUBS.map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </label>
+          <label>
+            慣用手
+            <select value={setup.handedness} onChange={(e) => onSetupChange({ ...setup, handedness: e.currentTarget.value as Handedness })}>
+              {(Object.keys(handednessLabel) as Handedness[]).map((h) => <option key={h} value={h}>{handednessLabel[h]}</option>)}
+            </select>
+          </label>
+          <label>
+            機位
+            <select value={setup.cameraAngle} onChange={(e) => onSetupChange({ ...setup, cameraAngle: e.currentTarget.value as CameraAngle })}>
+              {(Object.keys(cameraAngleLabel) as CameraAngle[]).map((a) => <option key={a} value={a}>{cameraAngleLabel[a]}</option>)}
+            </select>
+          </label>
+          <label>
+            練習目標
+            <select value={setup.goal} onChange={(e) => onSetupChange({ ...setup, goal: e.currentTarget.value })}>
+              {GOALS.map((g) => <option key={g}>{g}</option>)}
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section>
+        <h2>揮桿紀錄</h2>
+        {shots.length === 0 && <p class="muted">還沒有紀錄。先拍一球或上傳一支影片。</p>}
+        <ul class="list">
+          {shots.map((shot) => (
+            <li key={shot.id} class="list-item">
+              <a href={`#/shot/${shot.id}`} class="list-link">
+                <span class="row">
+                  <strong>{shot.setup.club}</strong>
+                  <small class="muted">{sourceLabel[shot.source]}</small>
+                  <small class="muted push">
+                    {new Date(shot.createdAt).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  </small>
+                </span>
+                <span class={shot.coach ? "amber" : "muted"}>
+                  {shot.coach?.headline ??
+                    (shot.metrics?.tempoRatio !== undefined ? `節奏 ${shot.metrics.tempoRatio.toFixed(1)} : 1` : "尚未分析")}
+                </span>
+              </a>
+              <button
+                type="button"
+                class="icon-button small-icon"
+                aria-label="刪除這筆紀錄"
+                onClick={() => {
+                  if (confirm("刪除這筆紀錄和影片？")) void onDelete(shot.id);
+                }}
+              >
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
