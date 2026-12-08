@@ -125,11 +125,7 @@ select, input[type="password"], input[type="text"] {
 /* 拍攝畫面 */
 .capture { position: fixed; inset: 0; background: #000; color: #fff; overflow: hidden; }
 .capture-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.capture-guide { position: absolute; inset: 0; pointer-events: none; }
-.guide-line { position: absolute; left: 50%; top: 12%; bottom: 8%; border-left: 2px dashed rgba(242, 201, 76, .85); }
-.guide-frame { position: absolute; left: 19%; right: 19%; top: 19%; bottom: 15%; border: 2px solid rgba(255,255,255,.5); border-radius: 24px; }
-.guide-text { position: absolute; left: 16px; right: 16px; bottom: 21%; margin: 0; text-align: center; font-size: 12px; }
-.guide-text, .pill { background: rgba(0,0,0,.6); border-radius: 999px; padding: 5px 10px; }
+.pill { background: rgba(0,0,0,.6); border-radius: 999px; padding: 5px 10px; }
 .pill { font-size: 13px; margin: 0; }
 .capture-top { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 12px); padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .capture-error { position: absolute; left: 16px; right: 16px; top: 40%; background: rgba(0,0,0,.75); padding: 14px; border-radius: 14px; text-align: center; line-height: 1.6; }
@@ -138,3 +134,25 @@ select, input[type="password"], input[type="text"] {
 .record span { width: 62px; height: 62px; border-radius: 31px; background: #e0483c; transition: all .15s; }
 .record.is-recording span { width: 30px; height: 30px; border-radius: 6px; }
 .record:disabled { opacity: .4; }
+
+/* ---- 拍攝取景建議框 ---- */
+.framing { position: absolute; inset: 0; pointer-events: none; --edge: rgba(255,255,255,.92); }
+.framing.is-good { --edge: #f2c94c; }
+.framing-lines, .framing-silhouette { position: absolute; left: 0; width: 100%; overflow: visible; }
+.framing-lines { top: 0; height: 100%; }
+.framing-brackets { fill: none; stroke: var(--edge); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; transition: stroke .25s; }
+.framing-silhouette { filter: drop-shadow(0 0 1.5px rgba(0,0,0,.7)); transition: opacity .25s; }
+.framing-edge-color { flood-color: var(--edge); }
+.framing-ball { fill: none; stroke: var(--edge); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.framing.is-recording .framing-silhouette { opacity: .3; }
+.framing-status {
+  position: absolute; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 64px);
+  margin: 0; max-width: calc(100% - 32px); display: flex; align-items: center; gap: 8px;
+  background: rgba(0,0,0,.62); border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.framing-dot { width: 10px; height: 10px; border-radius: 5px; background: #e0483c; flex-shrink: 0; transition: background .25s; }
+.framing.is-good .framing-dot { background: #f2c94c; box-shadow: 0 0 8px #f2c94c; }
+.framing.is-recording .framing-dot { background: #e0483c; animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity: .2; } }
+.framing-meter { position: absolute; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 104px); width: 120px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); overflow: hidden; }
+.framing-meter span { display: block; height: 100%; background: var(--edge); transition: width .3s; }

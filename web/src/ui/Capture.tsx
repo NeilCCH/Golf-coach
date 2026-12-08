@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { cameraAngleLabel, type ShotSetup } from "../types";
+import { detectLive, loadLandmarker } from "../analysis/poseExtractor";
+import { evaluateFraming, expectedHipX, videoToScreen, type FramingInput, type FramingResult } from "../capture/framing";
+import { FramingGuide } from "./FramingGuide";
+
+/** 即時取景判斷的間隔；太密會拖慢預覽畫面 */
+const FRAMING_INTERVAL_MS = 300;
 
 export const MAX_RECORDING_SECONDS = 15;
 
@@ -25,6 +31,10 @@ export function Capture({ setup, onFinished }: Props) {
   const [elapsed, setElapsed] = useState(0);
   const [frameRate, setFrameRate] = useState<number>();
   const [error, setError] = useState<string>();
+  const [framing, setFraming] = useState<FramingResult>();
+  const [aiState, setAiState] = useState<"loading" | "ready" | "off">("loading");
+  const recordingRef = useRef(false);
+  recordingRef.current = recording;
 
   useEffect(() => {
     let cancelled = false;
@@ -70,6 +80,50 @@ export function Capture({ setup, onFinished }: Props) {
       void wakeLockRef.current?.release().catch(() => undefined);
     };
   }, []);
+
+  // AI 取景：預覽時定時偵測人在哪裡，錄影中暫停以免影響錄影
+  useEffect(() => {
+    if (!ready) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    loadLandmarker()
+      .then((landmarker) => {
+        if (stopped) return;
+        setAiState("ready");
+        timer = setInterval(() => {
+          const video = videoRef.current;
+          if (!video || recordingRef.current) return;
+          let landmarks;
+          try {
+            landmarks = detectLive(landmarker, video);
+          } catch {
+            return;
+          }
+          const size = { width: video.videoWidth, height: video.videoHeight };
+          const screen = { width: video.clientWidth, height: video.clientHeight };
+          if (!size.width || !screen.width) return;
+          const point = (i: number) => {
+            const l = landmarks?.[i];
+            if (!l) return undefined;
+            const p = videoToScreen(l, size, screen);
+            return { ...p, confidence: l.visibility ?? 1 };
+          };
+          const input: FramingInput = {
+            nose: point(0),
+            leftHip: point(23),
+            rightHip: point(24),
+            leftAnkle: point(27),
+            rightAnkle: point(28),
+          };
+          setFraming(evaluateFraming(input, expectedHipX(setup.cameraAngle, setup.handedness === "left", screen)));
+        }, FRAMING_INTERVAL_MS);
+      })
+      .catch(() => !stopped && setAiState("off"));
+    return () => {
+      stopped = true;
+      if (timer) clearInterval(timer);
+    };
+  }, [ready, setup.cameraAngle, setup.handedness]);
 
   useEffect(() => {
     if (!recording) return;
@@ -120,11 +174,13 @@ export function Capture({ setup, onFinished }: Props) {
   return (
     <div class="capture">
       <video ref={videoRef} class="capture-video" playsInline muted autoPlay />
-      <div class="capture-guide" aria-hidden="true">
-        <div class="guide-line" />
-        <div class="guide-frame" />
-        <p class="guide-text">全身與球桿都在框內・手機固定在手的高度・後方機位對準目標線</p>
-      </div>
+      <FramingGuide
+        angle={setup.cameraAngle}
+        handedness={setup.handedness}
+        framing={framing}
+        aiState={aiState}
+        recording={recording}
+      />
 
       <div class="capture-top">
         <a class="icon-button dark" href="#/" aria-label="關閉" onClick={(e) => recording && e.preventDefault()}>

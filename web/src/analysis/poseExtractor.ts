@@ -36,6 +36,13 @@ export function loadLandmarker(): Promise<PoseLandmarker> {
   return landmarkerPromise;
 }
 
+/** 即時取景用：對正在播放的相機畫面做一次姿勢偵測，回傳 MediaPipe 原始座標（原點左上）。 */
+export function detectLive(landmarker: PoseLandmarker, video: HTMLVideoElement): NormalizedLandmark[] | undefined {
+  if (video.readyState < 2 || video.videoWidth === 0) return undefined;
+  lastTimestamp = Math.max(lastTimestamp + 1, Math.round(performance.now()));
+  return landmarker.detectForVideo(video, lastTimestamp).landmarks[0];
+}
+
 export async function loadVideo(blob: Blob): Promise<{ video: HTMLVideoElement; duration: number; release: () => void }> {
   const url = URL.createObjectURL(blob);
   const video = document.createElement("video");
