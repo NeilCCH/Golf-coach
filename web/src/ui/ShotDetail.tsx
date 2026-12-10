@@ -16,13 +16,17 @@ import {
   type SwingMetrics,
 } from "../types";
 import type { ShotActions } from "./App";
+import { playerBackground } from "../profile/background";
+import type { SimSession } from "../sim/types";
 
 interface Props {
   shot: ShotRecord;
   actions: ShotActions;
+  simSessions: SimSession[];
+  videoShots: ShotRecord[];
 }
 
-export function ShotDetail({ shot, actions }: Props) {
+export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [blob, setBlob] = useState<Blob>();
   const [videoUrl, setVideoUrl] = useState<string>();
@@ -104,7 +108,10 @@ export function ShotDetail({ shot, actions }: Props) {
         const jpegs = await extractKeyframes(blob, wanted.map((p) => p[1]));
         keyframes = wanted.map(([label, videoTime], i) => ({ label, videoTime, jpegBase64: jpegs[i] }));
       }
-      const coach = await requestCoachFeedback(settings.apiKey, shot.setup, metrics, shot.playbackSpeed, keyframes);
+      const coach = await requestCoachFeedback(
+        settings.apiKey, shot.setup, metrics, shot.playbackSpeed, keyframes,
+        backgroundLines(playerBackground(simSessions, videoShots)),
+      );
       await actions.update({ ...shot, coach, coachedAt: Date.now() });
     } catch (e) {
       setError(e instanceof Error ? e.message : "AI 教練判斷失敗。");
@@ -286,4 +293,8 @@ function CoachCard({ feedback }: { feedback: CoachFeedback }) {
       <p class="muted small">{confidenceLabel[feedback.confidence] ?? confidenceLabel.low}</p>
     </section>
   );
+}
+
+function backgroundLines(b: { profile?: string[]; insights?: string[] }): string[] {
+  return [...(b.profile ?? []), ...(b.insights ?? []).map((l) => `數據：${l}`)];
 }

@@ -190,3 +190,18 @@ select, input:not([type]), input[type="password"], input[type="text"], input[typ
 .grid2 label input { width: 100%; min-width: 0; }
 .span2 { grid-column: 1 / -1; }
 .shot-editor input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* ---- 球友檔案 ---- */
+.choice { border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
+.choice legend { font-size: 13px; color: var(--muted); margin-bottom: 6px; padding: 0; }
+.choice-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.choice-row button {
+  min-height: 40px; padding: 0 12px; border: 1px solid #c8ccd6; border-radius: 999px; background: var(--card);
+  color: var(--ink); font-size: 14px; cursor: pointer;
+}
+.choice-row button.is-on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.bag-editor { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.link.danger { color: #c8362b; align-self: center; }
+.compare { padding-left: 20px; line-height: 1.7; margin: 0; }
+.equip-line { margin: 10px 0 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.profile-prompt { border-color: var(--brand); }

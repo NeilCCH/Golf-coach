@@ -53,8 +53,36 @@ export const SIM_FIELDS: { key: SimField; label: string; unit: string; direction
   { key: "lateral", label: "左右偏差 Lateral", unit: "碼", directional: true, digits: 1 },
 ];
 
-/** 球具配置（目前以一號木為主，欄位都是自由輸入） */
+/** 配重可以移動的方向 */
+export type WeightDirection = "back" | "front" | "heel" | "toe";
+
+export const weightDirectionLabel: Record<WeightDirection, string> = {
+  back: "後方（深重心、高容錯）",
+  front: "前方（低後旋）",
+  heel: "跟部（幫助桿面閉合、抗右）",
+  toe: "趾部（抗左）",
+};
+
+/**
+ * 球桿「能怎麼調」。不同品牌的調整系統不同（配重螺絲、滑軌、套筒），
+ * 這裡只記錄能調的方向，建議時就能轉成這支桿做得到的具體做法。
+ */
+export interface Adjustability {
+  weights: WeightDirection[];
+  /** 套筒可調桿面角度（loft） */
+  sleeveLoft: boolean;
+  /** 套筒可調 lie 角（直立／平） */
+  sleeveLie: boolean;
+}
+
+/** 一支球桿的配置（欄位都是自由輸入）；型號欄位沿用 head 這個名稱 */
 export interface Equipment {
+  /** 球袋中的唯一識別 */
+  id?: string;
+  /** 對應「球桿」選單，例如「1 號木」 */
+  club?: string;
+  /** 能怎麼調；沒填代表未知 */
+  adjustable?: Adjustability;
   head: string;
   loft: string;
   adjustments: string;
@@ -66,6 +94,12 @@ export interface Equipment {
 }
 
 export const emptyEquipment: Equipment = { head: "", loft: "", adjustments: "", shaft: "", flex: "", notes: "" };
+
+export type BagClub = Equipment & { id: string; club: string };
+
+export function newBagClub(club: string): BagClub {
+  return { ...emptyEquipment, id: crypto.randomUUID(), club, adjustable: { weights: [], sleeveLoft: false, sleeveLie: false } };
+}
 
 /** 揮桿節奏（秒），可手動輸入或從揮桿影片帶入 */
 export interface Tempo {

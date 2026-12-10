@@ -49,7 +49,7 @@ describe("ideal ranges for a 100 mph driver", () => {
 
 describe("analyzeSession", () => {
   it("finds the low-face strike and out-to-in path in the reference data", () => {
-    const a = analyzeSession(driverSession(), 40);
+    const a = analyzeSession(driverSession(), { head: "", loft: "", adjustments: "", shaft: "", flex: "", notes: "", shaftWeight: 40 });
     const ids = a.diagnoses.map((d) => d.id);
     expect(ids).toContain("low-strike");
     expect(ids).toContain("out-to-in");
@@ -111,7 +111,7 @@ describe("report and AI context", () => {
   it("builds a markdown report in the reference format", () => {
     const s = driverSession();
     s.equipment = { head: "TaylorMade Qi4D 標準版", loft: "", adjustments: "9g×2 後方", shaft: "40-X", shaftWeight: 40, flex: "X", notes: "" };
-    const md = buildMarkdownReport(s, analyzeSession(s, 40));
+    const md = buildMarkdownReport(s, analyzeSession(s));
     expect(md).toContain("## 2. 模擬器實測數據（2 球）");
     expect(md).toContain("| **起飛角 Launch V** | 9.5° | 7.9° | 8.7° | 12.0 – 14.0° | 偏低 |");
     expect(md).toContain("上桿 0.93 秒／下桿 0.33 秒（約 2.82 : 1）");
@@ -127,5 +127,32 @@ describe("report and AI context", () => {
     expect(text).toContain("理想 2000 – 2400 rpm，偏高");
     expect(text).toContain("App 規則判斷");
     expect(text).toContain("比例 2.82 : 1");
+  });
+});
+
+describe("equipment advice follows what the club can adjust", () => {
+  const base = { head: "", loft: "", adjustments: "", shaft: "", flex: "", notes: "" };
+
+  it("names only the closing moves this club has when warning about a pull fade", () => {
+    const a = analyzeSession(driverSession(), { ...base, adjustable: { weights: ["back", "front"], sleeveLoft: true, sleeveLie: false } });
+    const avoid = a.equipment.filter((e) => e.kind === "avoid").map((e) => e.text).join("\n");
+    expect(avoid).toContain("套筒加大桿面角度");
+    expect(avoid).not.toContain("跟部");
+    expect(a.equipment.some((e) => e.kind === "try" && e.text.includes("後方"))).toBe(true);
+  });
+
+  it("skips weight advice the club cannot follow", () => {
+    const a = analyzeSession(driverSession(), { ...base, adjustable: { weights: [], sleeveLoft: false, sleeveLie: false } });
+    expect(a.equipment.some((e) => e.text.includes("後方（Back）"))).toBe(false);
+    expect(a.equipment.some((e) => e.text.includes("Higher"))).toBe(false);
+  });
+
+  it("suggests a draw head when an open face cannot be adjusted", () => {
+    const s = driverSession();
+    s.shots = [{ id: "x", clubSpeed: 95, smash: 1.46, launchV: 13, spin: 2400, launchH: 5, spinAxis: 12, carry: 230 }];
+    const a = analyzeSession(s, { ...base, adjustable: { weights: [], sleeveLoft: false, sleeveLie: false } });
+    expect(a.equipment.some((e) => e.kind === "later" && e.text.includes("Draw 版本"))).toBe(true);
+    const b = analyzeSession(s, { ...base, adjustable: { weights: ["heel"], sleeveLoft: false, sleeveLie: true } });
+    expect(b.equipment.some((e) => e.kind === "try" && e.text.includes("配重移往跟部") && e.text.includes("Upright"))).toBe(true);
   });
 });

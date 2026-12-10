@@ -7,7 +7,7 @@ import { SIM_FIELDS, formatValue, validTempo, type SimSession } from "./types";
  * 產生可貼給其他 AI（Gemini、ChatGPT）或傳到 LINE 的 Markdown 報告，
  * 格式比照球友原本的「揮桿數據分析與球具調校紀錄」。
  */
-export function buildMarkdownReport(session: SimSession, analysis: SimAnalysis): string {
+export function buildMarkdownReport(session: SimSession, analysis: SimAnalysis, profile: string[] = []): string {
   const date = new Date(session.createdAt).toLocaleDateString("zh-TW", { year: "numeric", month: "long", day: "numeric" });
   const cs = analysis.averages.clubSpeed;
   const out: string[] = [
@@ -33,6 +33,11 @@ export function buildMarkdownReport(session: SimSession, analysis: SimAnalysis):
   if (cs !== undefined) out.push(`* **桿頭速度**：平均 ${cs.toFixed(1)} mph`);
   if (analysis.ballFlight) out.push(`* **目前主要球路**：${analysis.ballFlight}`);
   if (session.device) out.push(`* **模擬器**：${session.device}`);
+  const selfReport = profile.filter((l) => !l.startsWith("（"));
+  if (selfReport.length) {
+    out.push("", "**球友自述**");
+    for (const line of selfReport) out.push(`* ${line}`);
+  }
 
   // 數據表：每球一欄＋平均＋理想區間＋狀態
   const fields = SIM_FIELDS.filter((f) => analysis.shots.some((s) => s[f.key] !== undefined));

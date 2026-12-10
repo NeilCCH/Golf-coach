@@ -1,6 +1,9 @@
 import type { Handedness } from "../types";
 import { idealRange } from "./ranges";
-import { activeShots, average, formatValue, isDriver, spread, validTempo, withDerived, type SimSession, type SimShot } from "./types";
+import {
+  activeShots, average, formatValue, isDriver, spread, validTempo, withDerived,
+  type Equipment, type SimSession, type SimShot,
+} from "./types";
 
 export type Severity = "high" | "medium" | "low";
 
@@ -52,7 +55,39 @@ export function classifyBallFlight(launchH: number | undefined, spinAxis: number
   return curve ? `${start} ${curve}` : start;
 }
 
-export function analyzeSession(session: SimSession, shaftWeight?: number): SimAnalysis {
+/**
+ * 依這支桿「能怎麼調」，把通用的調整方向轉成做得到的具體做法。
+ * adjustable 沒填（未知）時用通用說法。
+ */
+function adjustText(equipment: Equipment | undefined) {
+  const adj = equipment?.adjustable;
+  const known = adj !== undefined;
+  const can = {
+    back: !known || adj.weights.includes("back"),
+    heel: known && adj.weights.includes("heel"),
+    toe: known && adj.weights.includes("toe"),
+    loft: !known || adj.sleeveLoft,
+    lie: known && adj.sleeveLie,
+  };
+  return {
+    known,
+    can,
+    /** 會讓桿面更關閉的調整（抗右曲／Draw 設定） */
+    closingMoves(): string[] {
+      if (!known) return ["Draw 配重", "關閉桿面", "調高傾角"];
+      return [can.heel && "配重移往跟部", can.lie && "套筒調直立（Upright）", can.loft && "套筒加大桿面角度（會讓桿面看起來更關）"].filter(Boolean) as string[];
+    },
+    /** 會讓桿面更開的調整（抗左曲／Fade 設定） */
+    openingMoves(): string[] {
+      if (!known) return ["Fade 配重", "打開桿面"];
+      return [can.toe && "配重移往趾部", can.lie && "套筒調平（Flat）"].filter(Boolean) as string[];
+    },
+  };
+}
+
+export function analyzeSession(session: SimSession, spec: Equipment | undefined = session.equipment): SimAnalysis {
+  const shaftWeight = spec?.shaftWeight;
+  const adjust = adjustText(spec);
   const shots = activeShots(session).map(withDerived);
   const avg = (k: Parameters<typeof average>[1]) => average(shots, k);
   const keys = ["clubSpeed", "ballSpeed", "smash", "aoa", "launchV", "launchH", "spinLoft", "spin", "spinAxis", "height", "carry", "total", "lateral", "clubPath", "faceAngle"] as const;
@@ -138,10 +173,13 @@ export function analyzeSession(session: SimSession, shaftWeight?: number): SimAn
           `練習由內側往「${session.handedness === "right" ? "一點鐘" : "十一點鐘"}方向」送桿，先把出球方向收斂到左右 2° 內`,
         ],
       });
-      equipment.push({
-        kind: "avoid",
-        text: `暫時不要調成抗${fadeLabel}曲（Draw 配重／關閉桿面／調高傾角）：起球已經偏${pullLabel}，關閉桿面會讓球起得更${pullLabel}，變成大${pullLabel}拉（Dead Pull）`,
-      });
+      const closing = adjust.closingMoves();
+      if (closing.length) {
+        equipment.push({
+          kind: "avoid",
+          text: `暫時不要調成抗${fadeLabel}曲（${closing.join("／")}）：起球已經偏${pullLabel}，關閉桿面會讓球起得更${pullLabel}，變成大${pullLabel}拉（Dead Pull）`,
+        });
+      }
     } else if (startPull < -2 && curveFade > 2) {
       diagnoses.push({
         id: "open-face",
@@ -150,7 +188,14 @@ export function analyzeSession(session: SimSession, shaftWeight?: number): SimAn
         evidence: evidenceDir,
         advice: ["檢查握桿（可稍微加強握）與擊球時桿面是否打開", "練習時刻意讓前臂在擊球區旋轉關閉桿面"],
       });
-      equipment.push({ kind: "try", text: `可考慮把配重往跟部或調成抗${fadeLabel}設定（Draw），幫助桿面閉合` });
+      const closing = adjust.closingMoves();
+      if (!adjust.known) {
+        equipment.push({ kind: "try", text: `可考慮把配重往跟部或調成抗${fadeLabel}設定（Draw），幫助桿面閉合` });
+      } else if (closing.length) {
+        equipment.push({ kind: "try", text: `這支桿可以：${closing.join("、")}，幫助桿面閉合、減少往${fadeLabel}曲` });
+      } else {
+        equipment.push({ kind: "later", text: `這支桿沒有抗${fadeLabel}的調整，若握桿和桿面修正後仍偏${fadeLabel}，可考慮試打 Draw 版本的桿頭` });
+      }
     } else if (startPull < -2 && curveFade < -2) {
       diagnoses.push({
         id: "in-to-out",
@@ -167,7 +212,9 @@ export function analyzeSession(session: SimSession, shaftWeight?: number): SimAn
         evidence: evidenceDir,
         advice: ["檢查握桿是否過強，擊球時避免手腕過早翻轉"],
       });
-      equipment.push({ kind: "avoid", text: "不要再加抗右（Draw）設定，可考慮把配重移回中性或後方" });
+      equipment.push({ kind: "avoid", text: `不要再加抗${fadeLabel}（Draw）設定，可考慮把配重移回中性或後方` });
+      const opening = adjust.openingMoves();
+      if (adjust.known && opening.length) equipment.push({ kind: "try", text: `這支桿可以：${opening.join("、")}，減少桿面過度關閉` });
     }
   }
 
@@ -226,8 +273,15 @@ export function analyzeSession(session: SimSession, shaftWeight?: number): SimAn
 
   // 球具：低彈道先調打點，不急著換配置；輕桿身＋左右不穩可考慮加重
   if (lowStrike) {
-    equipment.push({ kind: "try", text: "重配重先放在後方（Back），深重心可提高容錯並幫助拉高彈道" });
-    equipment.push({ kind: "avoid", text: "先不要調高桿面角度（Higher）來救彈道：低彈道的主因是打點，不是角度" });
+    if (adjust.can.back) {
+      equipment.push({ kind: "try", text: "重配重先放在後方（Back），深重心可提高容錯並幫助拉高彈道" });
+    }
+    if (adjust.can.loft) {
+      const reason = "低彈道的主因是打點，不是角度";
+      const existing = equipment.find((e) => e.kind === "avoid" && e.text.includes("桿面角度"));
+      if (existing) existing.text += `；也不要用加大桿面角度來救彈道，${reason}`;
+      else equipment.push({ kind: "avoid", text: `先不要調高桿面角度（Higher）來救彈道：${reason}` });
+    }
   }
   if (shaftWeight !== undefined && shaftWeight <= 45 && smash !== undefined) {
     const unstable = (launchHSpread ?? 0) > 5 || Math.abs(launchH ?? 0) > 5;

@@ -1,6 +1,7 @@
 import { openDB, type DBSchema } from "idb";
 import type { ShotRecord } from "../types";
-import { emptyEquipment, type Equipment, type SimSession } from "../sim/types";
+import { emptyEquipment, type BagClub, type Equipment, type SimSession } from "../sim/types";
+import type { PlayerProfile } from "../profile/types";
 
 interface GolfDB extends DBSchema {
   shots: { key: string; value: ShotRecord };
@@ -73,6 +74,17 @@ const KEY_API = "golfcoach.apiKey";
 const KEY_FRAMES = "golfcoach.sendFrames";
 const KEY_SETUP = "golfcoach.setup";
 const KEY_EQUIPMENT = "golfcoach.equipment";
+const KEY_BAG = "golfcoach.bag";
+const KEY_PROFILE = "golfcoach.profile";
+
+function readJson<T>(key: string): T | undefined {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export const settings = {
   get apiKey(): string {
@@ -99,15 +111,34 @@ export const settings = {
   set setup(v: unknown) {
     localStorage.setItem(KEY_SETUP, JSON.stringify(v));
   },
-  /** 一號木的球具配置 */
-  get equipment(): Equipment {
-    try {
-      return { ...emptyEquipment, ...JSON.parse(localStorage.getItem(KEY_EQUIPMENT) ?? "{}") };
-    } catch {
-      return { ...emptyEquipment };
-    }
+  /** 球友檔案（自述的部分） */
+  get profile(): PlayerProfile | undefined {
+    return readJson<PlayerProfile>(KEY_PROFILE);
   },
-  set equipment(v: Equipment) {
-    localStorage.setItem(KEY_EQUIPMENT, JSON.stringify(v));
+  set profile(v: PlayerProfile | undefined) {
+    if (v) localStorage.setItem(KEY_PROFILE, JSON.stringify(v));
+    else localStorage.removeItem(KEY_PROFILE);
+  },
+  /** 球袋；舊版只有一號木的「球具配置」，第一次讀取時搬進球袋 */
+  get bag(): BagClub[] {
+    const bag = readJson<BagClub[]>(KEY_BAG);
+    if (bag) return bag;
+    const old = readJson<Equipment>(KEY_EQUIPMENT);
+    if (old && (old.head || old.shaft)) {
+      const migrated: BagClub[] = [{ ...emptyEquipment, ...old, id: crypto.randomUUID(), club: "1 號木" }];
+      localStorage.setItem(KEY_BAG, JSON.stringify(migrated));
+      localStorage.removeItem(KEY_EQUIPMENT);
+      return migrated;
+    }
+    return [];
+  },
+  set bag(v: BagClub[]) {
+    localStorage.setItem(KEY_BAG, JSON.stringify(v));
+    localStorage.removeItem(KEY_EQUIPMENT);
   },
 };
+
+/** 球袋中對應這個球桿的配置 */
+export function bagClubFor(club: string): BagClub | undefined {
+  return settings.bag.find((c) => c.club === club);
+}

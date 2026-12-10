@@ -1,15 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { settings, storageEstimate } from "../storage/db";
 import type { ShotRecord } from "../types";
-import type { Equipment, SimSession } from "../sim/types";
+import type { SimSession } from "../sim/types";
 
 export function Settings({ shots, simSessions }: { shots: ShotRecord[]; simSessions: SimSession[] }) {
-  const [equipment, setEquipment] = useState<Equipment>(settings.equipment);
-  const [equipmentSaved, setEquipmentSaved] = useState(false);
-  const editEquipment = (patch: Partial<Equipment>) => {
-    setEquipment((e) => ({ ...e, ...patch }));
-    setEquipmentSaved(false);
-  };
   const [apiKey, setApiKey] = useState(settings.apiKey);
   const [saved, setSaved] = useState(false);
   const [sendFrames, setSendFrames] = useState(settings.sendFrames);
@@ -22,7 +16,7 @@ export function Settings({ shots, simSessions }: { shots: ShotRecord[]; simSessi
   }, []);
 
   const exportRecords = () => {
-    const data = JSON.stringify({ exportedAt: new Date().toISOString(), shots, simSessions }, null, 2);
+    const data = JSON.stringify({ exportedAt: new Date().toISOString(), profile: settings.profile, bag: settings.bag, shots, simSessions }, null, 2);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
     a.download = `golf-coach-records-${new Date().toISOString().slice(0, 10)}.json`;
@@ -69,56 +63,12 @@ export function Settings({ shots, simSessions }: { shots: ShotRecord[]; simSessi
         </p>
       </section>
 
-      <section class="card">
-        <h2>球具配置（1 號木）</h2>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            settings.equipment = equipment;
-            setEquipmentSaved(true);
-          }}
-        >
-          <label>
-            桿頭
-            <input value={equipment.head} placeholder="例：TaylorMade Qi4D 標準版" onInput={(e) => editEquipment({ head: e.currentTarget.value })} />
-          </label>
-          <div class="grid2">
-            <label>
-              桿面角度
-              <input value={equipment.loft} placeholder="例：10.5°" onInput={(e) => editEquipment({ loft: e.currentTarget.value })} />
-            </label>
-            <label>
-              桿身
-              <input value={equipment.shaft} placeholder="例：40-X" onInput={(e) => editEquipment({ shaft: e.currentTarget.value })} />
-            </label>
-            <label>
-              桿身重量（克）
-              <input
-                type="number" inputMode="numeric" min="20" max="120"
-                value={equipment.shaftWeight ?? ""}
-                onInput={(e) => {
-                  const n = Number(e.currentTarget.value);
-                  editEquipment({ shaftWeight: e.currentTarget.value && n > 0 ? n : undefined });
-                }}
-              />
-            </label>
-            <label>
-              硬度
-              <input value={equipment.flex} placeholder="例：X" onInput={(e) => editEquipment({ flex: e.currentTarget.value })} />
-            </label>
-          </div>
-          <label>
-            配重／套筒設定
-            <input value={equipment.adjustments} placeholder="例：9g×2 後方、4g×2 前方，套筒 STD" onInput={(e) => editEquipment({ adjustments: e.currentTarget.value })} />
-          </label>
-          <label>
-            備註
-            <input value={equipment.notes} placeholder="例：可調 4° 套筒" onInput={(e) => editEquipment({ notes: e.currentTarget.value })} />
-          </label>
-          <button type="submit" class="button primary">儲存球具配置</button>
-        </form>
-        {equipmentSaved && <p class="muted small" role="status">已儲存。之後新增的模擬器場次會帶入這份配置。</p>}
-      </section>
+      <a class="card-button" href="#/profile">
+        <span>
+          <strong>球友檔案與球袋</strong>
+          <small>你的打球習慣、身體限制、每支球桿的配置，以及 App 從數據整理出的特性</small>
+        </span>
+      </a>
 
       <section class="card">
         <h2>隱私</h2>
@@ -143,7 +93,7 @@ export function Settings({ shots, simSessions }: { shots: ShotRecord[]; simSessi
         {usage && <p class="small">{usage}</p>}
         <p class="muted small">紀錄和影片存在這支手機的瀏覽器裡。手機空間不足或刪除網站資料時可能被清除，重要的影片請在揮桿頁按下載備份。</p>
         <button type="button" class="button" onClick={exportRecords} disabled={shots.length + simSessions.length === 0}>
-          匯出 {shots.length} 筆揮桿、{simSessions.length} 個模擬器場次（JSON）
+          匯出 {shots.length} 筆揮桿、{simSessions.length} 個模擬器場次與球友檔案（JSON）
         </button>
       </section>
     </div>

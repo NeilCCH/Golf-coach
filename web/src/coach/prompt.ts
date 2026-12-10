@@ -10,7 +10,8 @@ export const SYSTEM_PROMPT = `你是一位資深高爾夫教練，協助業餘�
 4. retest_metric 給一個能用同樣機位再拍一次、由本 App 數據或畫格驗證的指標。
 5. 姿勢偵測數據可能有誤差。數據和畫面看到的不一致時，以畫面為準，並調低 confidence。
 6. 人或球桿出框、畫面模糊、機位歪斜或遮擋太多，導致無法判斷時，needs_reshoot 設為 true，在 reshoot_reason 說明要怎麼重拍；不需要重拍時 reshoot_reason 給空字串。
-7. 使用繁體中文，語氣直接、具體、簡潔，不要客套話。`;
+7. 有球友背景時，練習要配合球友的目標並避開身體限制；畫面看到的現象和球友自述的失誤或過去數據吻合時可以點出關聯。
+8. 使用繁體中文，語氣直接、具體、簡潔，不要客套話。`;
 
 export const FINAL_REQUEST = "請依照判斷規則，給出這次揮桿的回饋。";
 
@@ -18,7 +19,13 @@ const sec = (v?: number) => (v === undefined ? "無法計算" : `${v.toFixed(2)}
 const deg = (v?: number) => (v === undefined ? "無法計算" : `${v.toFixed(0)}°`);
 const shift = (v?: number) => (v === undefined ? "無法計算" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}`);
 
-export function buildContext(setup: ShotSetup, m: SwingMetrics, speed: PlaybackSpeed, frameCount: number): string {
+export function buildContext(
+  setup: ShotSetup,
+  m: SwingMetrics,
+  speed: PlaybackSpeed,
+  frameCount: number,
+  background: string[] = [],
+): string {
   const lines = [
     "【拍攝條件】",
     `球桿：${setup.club}；慣用手：${handednessLabel[setup.handedness]}；機位：${cameraAngleLabel[setup.cameraAngle]}；練習目標：${setup.goal}`,
@@ -32,6 +39,7 @@ export function buildContext(setup: ShotSetup, m: SwingMetrics, speed: PlaybackS
     `有效偵測畫格比例：${Math.round(m.validFrameRatio * 100)}%（共分析 ${m.analyzedFrameCount} 格）`,
   ];
   if (m.issues.length) lines.push(`資料品質提醒：${m.issues.join("；")}`);
+  if (background.length) lines.push("", "【球友背景（自述與過去的模擬器數據，供參考）】", ...background);
   lines.push("");
   lines.push(frameCount > 0 ? `以下是 ${frameCount} 張關鍵畫格：` : "使用者選擇不傳送畫格，請只根據數據判斷，並調低 confidence。");
   return lines.join("\n");

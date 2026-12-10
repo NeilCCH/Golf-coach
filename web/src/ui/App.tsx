@@ -4,6 +4,8 @@ import {
 } from "../storage/db";
 import type { SimSession as SimSessionData } from "../sim/types";
 import { SimSession } from "./SimSession";
+import { Profile } from "./Profile";
+import { bagClubFor } from "../storage/db";
 import { defaultSetup, type ShotRecord, type ShotSetup, type VideoSource } from "../types";
 import { Capture } from "./Capture";
 import { Home } from "./Home";
@@ -14,6 +16,7 @@ type Route =
   | { name: "home" }
   | { name: "capture" }
   | { name: "settings" }
+  | { name: "profile" }
   | { name: "shot"; id: string }
   | { name: "sim"; id: string };
 
@@ -21,6 +24,7 @@ function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/");
   if (parts[0] === "capture") return { name: "capture" };
   if (parts[0] === "settings") return { name: "settings" };
+  if (parts[0] === "profile") return { name: "profile" };
   if (parts[0] === "shot" && parts[1]) return { name: "shot", id: parts[1] };
   if (parts[0] === "sim" && parts[1]) return { name: "sim", id: parts[1] };
   return { name: "home" };
@@ -107,7 +111,7 @@ export function App() {
       device: simSessions[0]?.device ?? "",
       note: "",
       shots: [],
-      equipment: settings.equipment,
+      equipment: bagClubFor(setup.club),
     };
     try {
       await saveSimSession(session);
@@ -129,6 +133,9 @@ export function App() {
     case "capture":
       screen = <Capture setup={setup} onFinished={(blob, fps) => addShot(blob, "camera", fps)} />;
       break;
+    case "profile":
+      screen = <Profile setup={setup} onSetupChange={setSetup} simSessions={simSessions} videoShots={shots} />;
+      break;
     case "settings":
       screen = <Settings shots={shots} simSessions={simSessions} />;
       break;
@@ -139,6 +146,7 @@ export function App() {
           key={session.id}
           session={session}
           videoShots={shots}
+          allSessions={simSessions}
           onChange={updateSimSession}
           onDelete={async () => {
             await deleteSimSession(session.id);
@@ -157,7 +165,7 @@ export function App() {
     case "shot": {
       const shot = shots.find((s) => s.id === route.id);
       screen = shot ? (
-        <ShotDetail key={shot.id} shot={shot} actions={actions} />
+        <ShotDetail key={shot.id} shot={shot} actions={actions} simSessions={simSessions} videoShots={shots} />
       ) : (
         <div class="page">
           <p class="muted">{loaded ? "找不到這筆紀錄。" : "讀取中…"}</p>

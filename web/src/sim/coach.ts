@@ -92,8 +92,9 @@ export const SIM_SYSTEM_PROMPT = `你是一位資深高爾夫教練兼球具調�
 3. diagnoses 每一項的 evidence 都要引用實際數字。資料不足以判斷的寫進 data_gaps，不要猜。
 4. actions 依優先順序排列，最多 4 項，每項寫清楚怎麼做（球數、動作提示）和用哪個模擬器數字驗證（retest）。
 5. equipment 只給和數據一致的建議，並寫明何時才該做（when）。會讓問題惡化的調整（例如起球已經偏左還調成抗右）寫進 avoid。
-6. 球友提供的「規則判斷」是 App 依數據算出的初步結論，可以採用、補充或修正，修正時說明理由。
-7. 使用繁體中文，語氣直接、具體，不要客套話。距離用碼、速度用 mph。`;
+6. 參考球友自述（目標、身體限制）與過去的數據側寫：練習要避開身體限制；自述和數據不一致時，以數據為準並溫和說明。
+7. 球友提供的「規則判斷」是 App 依數據算出的初步結論，可以採用、補充或修正，修正時說明理由。
+8. 使用繁體中文，語氣直接、具體，不要客套話。距離用碼、速度用 mph。`;
 
 const COACH_SCHEMA = {
   type: "object",
@@ -163,13 +164,25 @@ function tempoLine(session: SimSession): string {
   return `上桿 ${t.backswing.toFixed(2)} 秒／下桿 ${t.downswing.toFixed(2)} 秒，比例 ${(t.backswing / t.downswing).toFixed(2)} : 1（${source}）`;
 }
 
+/** 球友檔案與數據側寫，整理成文字後交給 AI */
+export interface PlayerBackground {
+  profile?: string[];
+  insights?: string[];
+}
+
 /** 給 AI 的完整背景：數據表、理想區間、規則判斷、球具、節奏 */
-export function buildSimContext(session: SimSession, analysis: SimAnalysis): string {
+export function buildSimContext(session: SimSession, analysis: SimAnalysis, background: PlayerBackground = {}): string {
   const cs = analysis.averages.clubSpeed;
   const lines: string[] = [
     "【球友與場次】",
     `球桿：${session.club}；慣用手：${handednessLabel[session.handedness]}；設備：${session.device || "未填"}；日期：${new Date(session.createdAt).toLocaleDateString("zh-TW")}`,
     session.note ? `備註：${session.note}` : "",
+    "",
+    "【球友自述】",
+    ...(background.profile ?? ["（未填寫球友檔案）"]),
+    "",
+    "【過去累積的數據側寫】",
+    ...(background.insights ?? ["（沒有）"]),
     "",
     "【揮桿節奏】",
     tempoLine(session),
@@ -200,7 +213,12 @@ export function buildSimContext(session: SimSession, analysis: SimAnalysis): str
   return lines.filter((l, i, arr) => !(l === "" && arr[i - 1] === "")).join("\n");
 }
 
-export async function requestSimCoach(apiKey: string, session: SimSession, analysis: SimAnalysis): Promise<SimCoachFeedback> {
+export async function requestSimCoach(
+  apiKey: string,
+  session: SimSession,
+  analysis: SimAnalysis,
+  background: PlayerBackground = {},
+): Promise<SimCoachFeedback> {
   const data = await callClaude(apiKey, {
     model: MODEL,
     max_tokens: 16000,
@@ -211,7 +229,7 @@ export async function requestSimCoach(apiKey: string, session: SimSession, analy
       {
         role: "user",
         content: [
-          { type: "text", text: buildSimContext(session, analysis) },
+          { type: "text", text: buildSimContext(session, analysis, background) },
           { type: "text", text: "請依照判斷規則，給出這組球的診斷、練習優先順序與球具建議。" },
         ],
       },

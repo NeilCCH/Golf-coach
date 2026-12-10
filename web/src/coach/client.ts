@@ -14,8 +14,14 @@ export interface Keyframe {
 export class CoachError extends Error {}
 
 /** 組出 Messages API 的請求內容（獨立出來方便測試）。 */
-export function buildRequestBody(setup: ShotSetup, metrics: SwingMetrics, speed: PlaybackSpeed, keyframes: Keyframe[]) {
-  const content: unknown[] = [{ type: "text", text: buildContext(setup, metrics, speed, keyframes.length) }];
+export function buildRequestBody(
+  setup: ShotSetup,
+  metrics: SwingMetrics,
+  speed: PlaybackSpeed,
+  keyframes: Keyframe[],
+  background: string[] = [],
+) {
+  const content: unknown[] = [{ type: "text", text: buildContext(setup, metrics, speed, keyframes.length, background) }];
   for (const k of keyframes) {
     content.push({ type: "text", text: `畫格：${k.label}（影片時間 ${k.videoTime.toFixed(2)} 秒）` });
     content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: k.jpegBase64 } });
@@ -41,8 +47,9 @@ export async function requestCoachFeedback(
   metrics: SwingMetrics,
   speed: PlaybackSpeed,
   keyframes: Keyframe[],
+  background: string[] = [],
 ): Promise<CoachFeedback> {
-  return parseResponse(await callClaude(apiKey, buildRequestBody(setup, metrics, speed, keyframes)));
+  return parseResponse(await callClaude(apiKey, buildRequestBody(setup, metrics, speed, keyframes, background)));
 }
 
 /** 呼叫 Messages API，處理重試與常見錯誤，回傳原始 JSON。 */

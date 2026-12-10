@@ -5,19 +5,22 @@ import { analyzeSession } from "../sim/diagnose";
 import { idealRange, rangeStatus, statusLabel } from "../sim/ranges";
 import { buildMarkdownReport } from "../sim/report";
 import { SIM_FIELDS, formatValue, withDerived, type SimField, type SimSession as Session, type SimShot } from "../sim/types";
-import { settings } from "../storage/db";
+import { bagClubFor, settings } from "../storage/db";
+import { playerBackground } from "../profile/background";
+import { profileLines } from "../profile/types";
 import { CLUBS, handednessLabel, type Handedness, type ShotRecord } from "../types";
 
 interface Props {
   session: Session;
   videoShots: ShotRecord[];
+  allSessions: Session[];
   onChange: (session: Session) => Promise<void>;
   onDelete: () => Promise<void>;
 }
 
 const SUMMARY_FIELDS: SimField[] = ["carry", "ballSpeed", "smash", "launchV", "spin", "launchH", "spinAxis"];
 
-export function SimSession({ session, videoShots, onChange, onDelete }: Props) {
+export function SimSession({ session, videoShots, allSessions, onChange, onDelete }: Props) {
   const photoInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<SimShot>();
   const [reading, setReading] = useState(false);
@@ -26,7 +29,7 @@ export function SimSession({ session, videoShots, onChange, onDelete }: Props) {
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState(false);
 
-  const analysis = useMemo(() => analyzeSession(session, session.equipment?.shaftWeight), [session]);
+  const analysis = useMemo(() => analyzeSession(session), [session]);
   const cs = analysis.averages.clubSpeed;
   /** 數據有變動時，舊的 AI 教練回饋就不再對應，一併清掉 */
   const update = (patch: Partial<Session>) => onChange({ ...session, ...patch, coach: undefined, coachedAt: undefined });
@@ -65,7 +68,7 @@ export function SimSession({ session, videoShots, onChange, onDelete }: Props) {
     setError(undefined);
     setCoaching(true);
     try {
-      const coach = await requestSimCoach(settings.apiKey, session, analysis);
+      const coach = await requestSimCoach(settings.apiKey, session, analysis, playerBackground(allSessions, videoShots));
       await onChange({ ...session, coach, coachedAt: Date.now() });
     } catch (err) {
       setError(err instanceof CoachError ? err.message : "AI 教練暫時無法回應，請稍後再試。");
@@ -74,7 +77,7 @@ export function SimSession({ session, videoShots, onChange, onDelete }: Props) {
     }
   };
 
-  const report = () => buildMarkdownReport(session, analysis);
+  const report = () => buildMarkdownReport(session, analysis, profileLines(settings.profile));
   const copyReport = async () => {
     try {
       await navigator.clipboard.writeText(report());
@@ -127,7 +130,10 @@ export function SimSession({ session, videoShots, onChange, onDelete }: Props) {
         <div class="grid2">
           <label>
             球桿
-            <select value={session.club} onChange={(e) => void update({ club: e.currentTarget.value })}>
+            <select
+              value={session.club}
+              onChange={(e) => void update({ club: e.currentTarget.value, equipment: bagClubFor(e.currentTarget.value) })}
+            >
               {CLUBS.map((c) => <option key={c}>{c}</option>)}
             </select>
           </label>
@@ -146,6 +152,19 @@ export function SimSession({ session, videoShots, onChange, onDelete }: Props) {
             <input value={session.note} placeholder="例：Tee 插高半顆" onChange={(e) => void onChange({ ...session, note: e.currentTarget.value })} />
           </label>
         </div>
+        <p class="small equip-line">
+          {session.equipment?.head
+            ? <>球具：{[session.equipment.head, session.equipment.shaft, session.equipment.shaftWeight !== undefined ? `${session.equipment.shaftWeight} 克` : ""].filter(Boolean).join("・")}</>
+            : <span class="muted">球袋裡沒有這支桿的資料</span>}
+          {" "}
+          {bagClubFor(session.club) && JSON.stringify(bagClubFor(session.club)) !== JSON.stringify(session.equipment) ? (
+            <button type="button" class="link small-link" onClick={() => void update({ equipment: bagClubFor(session.club) })}>
+              改用球袋目前的配置
+            </button>
+          ) : (
+            <a class="link small-link" href="#/profile">編輯球袋</a>
+          )}
+        </p>
       </section>
 
       <section class="card">
@@ -316,7 +335,7 @@ export function SimSession({ session, videoShots, onChange, onDelete }: Props) {
               </>
             )}
             {!session.equipment?.head && (
-              <p class="muted small">到「設定 › 球具配置」填寫桿頭、桿身與配重，球具建議會更準。</p>
+              <p class="muted small">到「球友檔案 › 我的球袋」填寫型號、桿身和「能怎麼調」，球具建議會更準。</p>
             )}
           </section>
 
