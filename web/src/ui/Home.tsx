@@ -2,9 +2,13 @@ import { useRef, useState } from "preact/hooks";
 import { CLUBS, GOALS, cameraAngleLabel, handednessLabel, sourceLabel } from "../types";
 import type { CameraAngle, Handedness, ShotRecord, ShotSetup } from "../types";
 import { MAX_RECORDING_SECONDS } from "./Capture";
+import { analyzeSession } from "../sim/diagnose";
+import { activeShots, average, type SimSession } from "../sim/types";
 
 interface Props {
   shots: ShotRecord[];
+  simSessions: SimSession[];
+  onNewSimSession: () => void;
   setup: ShotSetup;
   onSetupChange: (s: ShotSetup) => void;
   onImport: (blob: Blob) => Promise<void>;
@@ -14,7 +18,7 @@ interface Props {
 const isStandalone = () =>
   matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
-export function Home({ shots, setup, onSetupChange, onImport, onDelete }: Props) {
+export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange, onImport, onDelete }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const [showInstall, setShowInstall] = useState(!isStandalone());
@@ -68,6 +72,14 @@ export function Home({ shots, setup, onSetupChange, onImport, onDelete }: Props)
       </button>
       <input ref={fileInput} type="file" accept="video/*" hidden onChange={pickFile} />
 
+      <button type="button" class="card-button" onClick={onNewSimSession}>
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M7 13l3-3 3 2 4-5M8 21h8M12 17v4" /></svg>
+        <span>
+          <strong>模擬器數據</strong>
+          <small>拍下模擬器螢幕或手動輸入，對照理想區間、找出打點與路徑問題</small>
+        </span>
+      </button>
+
       <section class="card">
         <h2>拍攝設定</h2>
         <div class="grid2">
@@ -97,6 +109,33 @@ export function Home({ shots, setup, onSetupChange, onImport, onDelete }: Props)
           </label>
         </div>
       </section>
+
+      {simSessions.length > 0 && (
+        <section>
+          <h2>模擬器紀錄</h2>
+          <ul class="list">
+            {simSessions.map((session) => {
+              const used = activeShots(session);
+              const carry = average(used, "carry");
+              const first = session.coach?.summary ?? analyzeSession(session).diagnoses[0]?.title;
+              return (
+                <li key={session.id} class="list-item">
+                  <a href={`#/sim/${session.id}`} class="list-link">
+                    <span class="row">
+                      <strong>{session.club}</strong>
+                      <small class="muted">{used.length} 球{carry !== undefined ? `・平均 Carry ${carry.toFixed(0)} 碼` : ""}</small>
+                      <small class="muted push">
+                        {new Date(session.createdAt).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                      </small>
+                    </span>
+                    <span class={first ? "amber" : "muted"}>{first ?? (used.length ? "數據都在理想範圍附近" : "還沒有數據")}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <section>
         <h2>揮桿紀錄</h2>

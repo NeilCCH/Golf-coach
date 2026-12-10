@@ -1,18 +1,28 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
-import { deleteShot, listShots, requestPersistentStorage, saveShot, saveVideo, settings } from "../storage/db";
+import {
+  deleteShot, deleteSimSession, listShots, listSimSessions, requestPersistentStorage, saveShot, saveSimSession, saveVideo, settings,
+} from "../storage/db";
+import type { SimSession as SimSessionData } from "../sim/types";
+import { SimSession } from "./SimSession";
 import { defaultSetup, type ShotRecord, type ShotSetup, type VideoSource } from "../types";
 import { Capture } from "./Capture";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
 import { ShotDetail } from "./ShotDetail";
 
-type Route = { name: "home" } | { name: "capture" } | { name: "settings" } | { name: "shot"; id: string };
+type Route =
+  | { name: "home" }
+  | { name: "capture" }
+  | { name: "settings" }
+  | { name: "shot"; id: string }
+  | { name: "sim"; id: string };
 
 function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/");
   if (parts[0] === "capture") return { name: "capture" };
   if (parts[0] === "settings") return { name: "settings" };
   if (parts[0] === "shot" && parts[1]) return { name: "shot", id: parts[1] };
+  if (parts[0] === "sim" && parts[1]) return { name: "sim", id: parts[1] };
   return { name: "home" };
 }
 
@@ -33,6 +43,7 @@ export interface ShotActions {
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
   const [shots, setShots] = useState<ShotRecord[]>([]);
+  const [simSessions, setSimSessions] = useState<SimSessionData[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [setup, setSetupState] = useState<ShotSetup>(loadSetup);
   const [error, setError] = useState<string>();
@@ -40,8 +51,7 @@ export function App() {
   useEffect(() => {
     const onHash = () => setRoute(parseRoute(location.hash));
     addEventListener("hashchange", onHash);
-    listShots()
-      .then(setShots)
+    Promise.all([listShots().then(setShots), listSimSessions().then(setSimSessions)])
       .catch(() => setError("無法讀取本機紀錄。"))
       .finally(() => setLoaded(true));
     return () => removeEventListener("hashchange", onHash);
@@ -88,14 +98,62 @@ export function App() {
     },
   };
 
+  const newSimSession = async () => {
+    const session: SimSessionData = {
+      id: crypto.randomUUID(),
+      createdAt: Date.now(),
+      club: setup.club,
+      handedness: setup.handedness,
+      device: simSessions[0]?.device ?? "",
+      note: "",
+      shots: [],
+      equipment: settings.equipment,
+    };
+    try {
+      await saveSimSession(session);
+    } catch {
+      setError("無法建立紀錄，手機空間可能不足。");
+      return;
+    }
+    setSimSessions((list) => [session, ...list]);
+    navigate(`/sim/${session.id}`);
+  };
+
+  const updateSimSession = async (session: SimSessionData) => {
+    setSimSessions((list) => list.map((s) => (s.id === session.id ? session : s)));
+    await saveSimSession(session).catch(() => setError("儲存失敗，手機空間可能不足。"));
+  };
+
   let screen;
   switch (route.name) {
     case "capture":
       screen = <Capture setup={setup} onFinished={(blob, fps) => addShot(blob, "camera", fps)} />;
       break;
     case "settings":
-      screen = <Settings shots={shots} />;
+      screen = <Settings shots={shots} simSessions={simSessions} />;
       break;
+    case "sim": {
+      const session = simSessions.find((s) => s.id === route.id);
+      screen = session ? (
+        <SimSession
+          key={session.id}
+          session={session}
+          videoShots={shots}
+          onChange={updateSimSession}
+          onDelete={async () => {
+            await deleteSimSession(session.id);
+            setSimSessions((list) => list.filter((s) => s.id !== session.id));
+            navigate("/");
+          }}
+        />
+      ) : (
+        <div class="page">
+          <p class="muted">{loaded ? "找不到這筆紀錄。" : "讀取中…"}</p>
+          <a class="button" href="#/">回首頁</a>
+        </div>
+      );
+      break;
+    }
     case "shot": {
       const shot = shots.find((s) => s.id === route.id);
       screen = shot ? (
@@ -112,6 +170,8 @@ export function App() {
       screen = (
         <Home
           shots={shots}
+          simSessions={simSessions}
+          onNewSimSession={newSimSession}
           setup={setup}
           onSetupChange={setSetup}
           onImport={(blob) => addShot(blob, "library")}

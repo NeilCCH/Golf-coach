@@ -42,8 +42,13 @@ export async function requestCoachFeedback(
   speed: PlaybackSpeed,
   keyframes: Keyframe[],
 ): Promise<CoachFeedback> {
+  return parseResponse(await callClaude(apiKey, buildRequestBody(setup, metrics, speed, keyframes)));
+}
+
+/** 呼叫 Messages API，處理重試與常見錯誤，回傳原始 JSON。 */
+export async function callClaude(apiKey: string, requestBody: unknown): Promise<ApiResponse> {
   if (!apiKey) throw new CoachError("尚未設定 Claude API 金鑰，請到「設定」輸入。");
-  const body = JSON.stringify(buildRequestBody(setup, metrics, speed, keyframes));
+  const body = JSON.stringify(requestBody);
 
   for (let attempt = 0; ; attempt++) {
     let response: Response;
@@ -63,7 +68,7 @@ export async function requestCoachFeedback(
     } catch {
       throw new CoachError("網路連線失敗，請確認手機有網路後再試。");
     }
-    if (response.ok) return parseResponse(await response.json());
+    if (response.ok) return (await response.json()) as ApiResponse;
 
     const retryable = response.status === 429 || response.status >= 500;
     if (retryable && attempt < 2) {
@@ -81,13 +86,18 @@ export async function requestCoachFeedback(
   }
 }
 
-interface ApiResponse {
+export interface ApiResponse {
   content?: { type: string; text?: string }[];
   stop_reason?: string | null;
 }
 
 export function parseResponse(data: ApiResponse): CoachFeedback {
-  if (data.stop_reason === "refusal") throw new CoachError("AI 教練無法處理這段影片，請換一支影片再試。");
+  return parseJsonResponse<CoachFeedback>(data, "AI 教練無法處理這段影片，請換一支影片再試。");
+}
+
+/** 取出結構化輸出的 JSON；拒答、截斷或格式錯誤時丟出中文訊息。 */
+export function parseJsonResponse<T>(data: ApiResponse, refusalMessage: string): T {
+  if (data.stop_reason === "refusal") throw new CoachError(refusalMessage);
   if (data.stop_reason === "max_tokens") throw new CoachError("AI 教練的回覆被截斷，請再試一次。");
   const text = (data.content ?? [])
     .filter((b) => b.type === "text" && b.text)
@@ -95,7 +105,7 @@ export function parseResponse(data: ApiResponse): CoachFeedback {
     .join("");
   if (!text) throw new CoachError("AI 教練沒有回傳內容，請再試一次。");
   try {
-    return JSON.parse(text) as CoachFeedback;
+    return JSON.parse(text) as T;
   } catch {
     throw new CoachError("AI 教練回傳的格式無法讀取，請再試一次。");
   }

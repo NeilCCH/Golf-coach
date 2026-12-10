@@ -83,7 +83,7 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color:
 label.inline { flex-direction: row; align-items: center; gap: 8px; }
 label.toggle { flex-direction: row; align-items: center; gap: 10px; font-size: 15px; color: var(--ink); min-height: 44px; }
 label.toggle input { width: 22px; height: 22px; accent-color: var(--brand); }
-select, input[type="password"], input[type="text"] {
+select, input:not([type]), input[type="password"], input[type="text"], input[type="number"] {
   min-height: 44px; border: 1px solid #c8ccd6; border-radius: 10px; padding: 0 10px; background: var(--card); color: var(--ink); font-size: 16px;
 }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -156,3 +156,37 @@ select, input[type="password"], input[type="text"] {
 @keyframes blink { 50% { opacity: .2; } }
 .framing-meter { position: absolute; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 104px); width: 120px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); overflow: hidden; }
 .framing-meter span { display: block; height: 100%; background: var(--edge); transition: width .3s; }
+
+/* ---- 模擬器數據 ---- */
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sub-h { font-size: 14px; margin: 14px 0 6px; }
+.chip { display: inline-block; font-size: 12px; line-height: 1.4; padding: 2px 8px; border-radius: 999px; background: #eceef3; color: var(--ink); white-space: nowrap; }
+.chip-ok { background: var(--brand-bg); color: var(--brand); }
+.chip-low, .chip-high { background: var(--amber-bg); color: var(--amber); font-weight: 600; }
+.sim-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.sim-shot-main { background: none; border: 0; text-align: left; cursor: pointer; font: inherit; }
+.sim-shot.is-excluded .sim-shot-main { opacity: .5; }
+.small-link { font-size: 13px; padding: 8px 12px; }
+.sim-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.sim-table th, .sim-table td { text-align: left; padding: 8px 4px; border-top: 1px solid var(--line); vertical-align: middle; }
+.sim-table thead th { border-top: 0; color: var(--muted); font-size: 12px; font-weight: 500; }
+.sim-table tbody th { font-weight: 500; }
+.sim-table td.muted { font-size: 12px; }
+.diagnoses { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.diagnosis { border-left: 4px solid var(--line); padding: 2px 0 2px 10px; font-size: 14px; line-height: 1.6; }
+.diagnosis ul { margin: 4px 0; padding-left: 18px; color: var(--muted); }
+.diagnosis p { margin: 4px 0 0; }
+.severity-high { border-left-color: #c8362b; }
+.severity-medium { border-left-color: var(--amber); }
+.severity-low { border-left-color: var(--muted); }
+.equip { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.6; }
+.equip-avoid .chip { background: #fbe3e1; color: #a3271e; }
+.equip-try .chip { background: var(--brand-bg); color: var(--brand); }
+.coach-body ul, .coach-body ol { padding-left: 20px; line-height: 1.6; }
+.seg { display: inline-flex; border: 1px solid #c8ccd6; border-radius: 10px; overflow: hidden; flex-shrink: 0; }
+.seg button { min-width: 40px; min-height: 44px; border: 0; background: var(--card); cursor: pointer; font-weight: 600; color: var(--muted); }
+.seg button.is-on { background: var(--brand); color: #fff; }
+.shot-editor .row input { flex: 1; min-width: 0; width: 100%; }
+.grid2 label input { width: 100%; min-width: 0; }
+.span2 { grid-column: 1 / -1; }
+.shot-editor input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }

@@ -1,17 +1,35 @@
 import { openDB, type DBSchema } from "idb";
 import type { ShotRecord } from "../types";
+import { emptyEquipment, type Equipment, type SimSession } from "../sim/types";
 
 interface GolfDB extends DBSchema {
   shots: { key: string; value: ShotRecord };
   videos: { key: string; value: Blob };
+  simSessions: { key: string; value: SimSession };
 }
 
-const dbPromise = openDB<GolfDB>("golf-coach", 1, {
-  upgrade(db) {
-    db.createObjectStore("shots", { keyPath: "id" });
-    db.createObjectStore("videos");
+const dbPromise = openDB<GolfDB>("golf-coach", 2, {
+  upgrade(db, oldVersion) {
+    if (oldVersion < 1) {
+      db.createObjectStore("shots", { keyPath: "id" });
+      db.createObjectStore("videos");
+    }
+    if (oldVersion < 2) db.createObjectStore("simSessions", { keyPath: "id" });
   },
 });
+
+export async function listSimSessions(): Promise<SimSession[]> {
+  const sessions = await (await dbPromise).getAll("simSessions");
+  return sessions.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function saveSimSession(session: SimSession): Promise<void> {
+  await (await dbPromise).put("simSessions", session);
+}
+
+export async function deleteSimSession(id: string): Promise<void> {
+  await (await dbPromise).delete("simSessions", id);
+}
 
 export async function listShots(): Promise<ShotRecord[]> {
   const shots = await (await dbPromise).getAll("shots");
@@ -54,6 +72,7 @@ export async function storageEstimate(): Promise<{ usage: number; quota: number 
 const KEY_API = "golfcoach.apiKey";
 const KEY_FRAMES = "golfcoach.sendFrames";
 const KEY_SETUP = "golfcoach.setup";
+const KEY_EQUIPMENT = "golfcoach.equipment";
 
 export const settings = {
   get apiKey(): string {
@@ -79,5 +98,16 @@ export const settings = {
   },
   set setup(v: unknown) {
     localStorage.setItem(KEY_SETUP, JSON.stringify(v));
+  },
+  /** 一號木的球具配置 */
+  get equipment(): Equipment {
+    try {
+      return { ...emptyEquipment, ...JSON.parse(localStorage.getItem(KEY_EQUIPMENT) ?? "{}") };
+    } catch {
+      return { ...emptyEquipment };
+    }
+  },
+  set equipment(v: Equipment) {
+    localStorage.setItem(KEY_EQUIPMENT, JSON.stringify(v));
   },
 };
