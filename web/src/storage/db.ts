@@ -1,6 +1,6 @@
 import { openDB, type DBSchema } from "idb";
 import type { ShotRecord } from "../types";
-import { emptyEquipment, type BagClub, type Equipment, type SimSession } from "../sim/types";
+import { emptyEquipment, withHeadParts, type BagClub, type Equipment, type SimSession } from "../sim/types";
 import type { PlayerProfile } from "../profile/types";
 
 interface GolfDB extends DBSchema {
@@ -122,10 +122,10 @@ export const settings = {
   /** 球袋；舊版只有一號木的「球具配置」，第一次讀取時搬進球袋 */
   get bag(): BagClub[] {
     const bag = readJson<BagClub[]>(KEY_BAG);
-    if (bag) return bag;
+    if (bag) return bag.map(withHeadParts);
     const old = readJson<Equipment>(KEY_EQUIPMENT);
     if (old && (old.head || old.shaft)) {
-      const migrated: BagClub[] = [{ ...emptyEquipment, ...old, id: crypto.randomUUID(), club: "1 號木" }];
+      const migrated: BagClub[] = [withHeadParts({ ...emptyEquipment, ...old, id: crypto.randomUUID(), club: "1 號木" })];
       localStorage.setItem(KEY_BAG, JSON.stringify(migrated));
       localStorage.removeItem(KEY_EQUIPMENT);
       return migrated;

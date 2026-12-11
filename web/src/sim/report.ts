@@ -2,7 +2,7 @@ import { specLines } from "../profile/specLookup";
 import { handednessLabel } from "../types";
 import type { SimAnalysis } from "./diagnose";
 import { idealRange, rangeStatus, statusLabel } from "./ranges";
-import { SIM_FIELDS, formatValue, validTempo, type SimSession } from "./types";
+import { SIM_FIELDS, formatValue, validTempo, headName, shaftLine, type SimSession } from "./types";
 
 /**
  * 產生可貼給其他 AI（Gemini、ChatGPT）或傳到 LINE 的 Markdown 報告，
@@ -20,11 +20,9 @@ export function buildMarkdownReport(session: SimSession, analysis: SimAnalysis, 
     `* **球桿**：${session.club}（${handednessLabel[session.handedness]}）`,
   ];
   const e = session.equipment;
-  if (e?.head) out.push(`* **桿頭**：${e.head}${e.loft ? `，${e.loft}` : ""}`);
+  if (e && headName(e)) out.push(`* **桿頭**：${headName(e)}${e.loft ? `，${e.loft}` : ""}`);
   if (e?.adjustments) out.push(`* **配重／套筒**：${e.adjustments}`);
-  if (e?.shaft || e?.shaftWeight !== undefined || e?.flex) {
-    out.push(`* **桿身**：${[e.shaft, e.shaftWeight !== undefined ? `${e.shaftWeight} 克` : "", e.flex].filter(Boolean).join("，")}`);
-  }
+  if (e && shaftLine(e)) out.push(`* **桿身**：${shaftLine(e)}`);
   if (e?.notes) out.push(`* **球具備註**：${e.notes}`);
   for (const line of specLines(e?.specs)) out.push(`* ${line}`);
   const tempo = validTempo(session);

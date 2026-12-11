@@ -3,7 +3,7 @@ import { handednessLabel } from "../types";
 import type { SimAnalysis } from "./diagnose";
 import { idealRange, rangeStatus, statusLabel } from "./ranges";
 import { specLines } from "../profile/specLookup";
-import { SIM_FIELDS, formatValue, validTempo, type Equipment, type SimCoachFeedback, type SimSession, type SimShot } from "./types";
+import { SIM_FIELDS, formatValue, validTempo, type Equipment, headName, shaftLine, type SimCoachFeedback, type SimSession, type SimShot } from "./types";
 
 // ---- 拍模擬器螢幕，讀出數字 ----
 
@@ -146,13 +146,12 @@ const COACH_SCHEMA = {
 
 function equipmentLines(e?: Equipment): string[] {
   if (!e) return ["（未填寫）"];
+  const head = headName(e);
   const lines = [
-    e.head && `桿頭：${e.head}`,
+    head && `桿頭：${head}`,
     e.loft && `桿面角度：${e.loft}`,
     e.adjustments && `配重／套筒設定：${e.adjustments}`,
-    e.shaft && `桿身：${e.shaft}`,
-    e.shaftWeight !== undefined && `桿身重量：${e.shaftWeight} 克`,
-    e.flex && `硬度：${e.flex}`,
+    shaftLine(e) && `桿身：${shaftLine(e)}`,
     e.notes && `備註：${e.notes}`,
     ...specLines(e.specs),
   ].filter(Boolean) as string[];

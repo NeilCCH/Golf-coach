@@ -5,7 +5,7 @@ import {
   emptyProfile, type PlayerProfile,
 } from "../profile/types";
 import {
-  newBagClub, weightDirectionLabel, type Adjustability, type BagClub, type ClubSpecs, type SimSession, type WeightDirection,
+  FLEX_OPTIONS, KICK_POINT_OPTIONS, headName, isWoodType, newBagClub, weightDirectionLabel, withHeadParts, type Adjustability, type BagClub, type ClubSpecs, type SimSession, type WeightDirection,
 } from "../sim/types";
 import { settings } from "../storage/db";
 import { CoachError } from "../coach/client";
@@ -142,7 +142,7 @@ export function Profile({ setup, onSetupChange, simSessions, videoShots }: Props
           {bag.map((c) => (
             <li key={c.id} class="list-item">
               <button type="button" class="list-link sim-shot-main" onClick={() => setEditingClub(c)}>
-                <span class="row"><strong>{c.club}</strong><small class="muted">{c.head || "未填型號"}</small></span>
+                <span class="row"><strong>{c.club}</strong><small class="muted">{headName(c) || "未填型號"}</small></span>
                 <span class="muted small">
                   {[c.loft, c.shaft, c.shaftWeight !== undefined ? `${c.shaftWeight} 克` : "", c.flex].filter(Boolean).join("・") || "未填桿身"}
                   {c.adjustable ? "" : "・可調性未填"}
@@ -225,7 +225,8 @@ export function Profile({ setup, onSetupChange, simSessions, videoShots }: Props
 function BagClubEditor({ club, isNew, onSave, onDelete, onCancel }: {
   club: BagClub; isNew: boolean; onSave: (c: BagClub) => void; onDelete: () => void; onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState<BagClub>(club);
+  const [draft, setDraft] = useState<BagClub>(() => withHeadParts(club));
+  const wood = isWoodType(draft.club);
   const adj: Adjustability = draft.adjustable ?? { weights: [], sleeveLoft: false, sleeveLie: false };
   const setAdj = (patch: Partial<Adjustability>) => setDraft((d) => ({ ...d, adjustable: { ...adj, ...patch } }));
   const set = (patch: Partial<BagClub>) => setDraft((d) => ({ ...d, ...patch }));
@@ -235,40 +236,71 @@ function BagClubEditor({ club, isNew, onSave, onDelete, onCancel }: {
       class="bag-editor"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ ...draft, adjustable: adj });
+        onSave({ ...draft, head: headName(draft), adjustable: adj });
       }}
     >
       <h3 class="sub-h">{isNew ? `加入${draft.club}` : `編輯${draft.club}`}</h3>
-      <label>
-        型號
-        <input value={draft.head} placeholder="例：TaylorMade Qi4D 標準版" onInput={(e) => set({ head: e.currentTarget.value })} />
-      </label>
+      <h4 class="part-h">{wood ? "球頭" : "桿頭"}</h4>
+      <div class="grid2">
+        <label>
+          廠牌
+          <input value={draft.brand ?? ""} list="brand-list" placeholder="例：TaylorMade" onInput={(e) => set({ brand: e.currentTarget.value })} />
+        </label>
+        <label>
+          型號
+          <input value={draft.model ?? ""} placeholder={wood ? "例：Qi4D" : "例：P790"} onInput={(e) => set({ model: e.currentTarget.value })} />
+        </label>
+        <label>
+          版本
+          <input value={draft.version ?? ""} placeholder={wood ? "例：標準版、LS、Max" : "例：標準版、Pro"} onInput={(e) => set({ version: e.currentTarget.value })} />
+        </label>
+        <label>
+          桿面角度
+          <input value={draft.loft} placeholder={wood ? "例：10.5°" : "例：30°"} onInput={(e) => set({ loft: e.currentTarget.value })} />
+        </label>
+      </div>
+      <datalist id="brand-list">{BRAND_SUGGESTIONS.map((b) => <option value={b} />)}</datalist>
       <SpecLookup
-        club={draft}
+        club={{ ...draft, head: headName(draft) }}
         onApply={(specs) =>
           setDraft((d) => ({
             ...d,
             specs,
-            adjustable: specsToAdjustability(specs),
+            adjustable: wood ? specsToAdjustability(specs) : d.adjustable,
             loft: d.loft || (specs.lofts.length === 1 ? specs.lofts[0] : d.loft),
           }))
         }
         onClear={() => set({ specs: undefined })}
       />
+      {wood && (
+        <>
+          <Multi
+            label="配重可以往哪裡移"
+            hint="沒有可調配重就都不勾"
+            options={(Object.keys(weightDirectionLabel) as WeightDirection[]).map((w) => ({ value: w, label: weightDirectionLabel[w] }))}
+            value={adj.weights}
+            onChange={(weights) => setAdj({ weights })}
+          />
+          <Multi
+            label="套筒可以調"
+            options={[{ value: "loft", label: "桿面角度（Loft）" }, { value: "lie", label: "Lie 角（直立／平）" }]}
+            value={[adj.sleeveLoft && "loft", adj.sleeveLie && "lie"].filter(Boolean) as ("loft" | "lie")[]}
+            onChange={(v) => setAdj({ sleeveLoft: v.includes("loft"), sleeveLie: v.includes("lie") })}
+          />
+          <label>
+            目前的配重／套筒設定
+            <input value={draft.adjustments} placeholder="例：9g 後方、4g 前方，套筒 STD" onInput={(e) => set({ adjustments: e.currentTarget.value })} />
+          </label>
+        </>
+      )}
+      <h4 class="part-h">桿身</h4>
       <div class="grid2">
         <label>
-          桿面角度
-          <input value={draft.loft} placeholder="例：10.5°" onInput={(e) => set({ loft: e.currentTarget.value })} />
-        </label>
-        <label>
-          桿身
-          <input value={draft.shaft} placeholder="例：40-X" onInput={(e) => set({ shaft: e.currentTarget.value })} />
-        </label>
-        <label>
-          桿身重量（克）
+          重量（克）
           <input
             type="number" inputMode="numeric" min="20" max="150"
             value={draft.shaftWeight ?? ""}
+            placeholder={wood ? "例：40" : "例：95"}
             onInput={(e) => {
               const n = Number(e.currentTarget.value);
               set({ shaftWeight: e.currentTarget.value && n > 0 ? n : undefined });
@@ -276,27 +308,19 @@ function BagClubEditor({ club, isNew, onSave, onDelete, onCancel }: {
           />
         </label>
         <label>
-          硬度
-          <input value={draft.flex} placeholder="例：S、X" onInput={(e) => set({ flex: e.currentTarget.value })} />
+          型號（選填）
+          <input value={draft.shaft} placeholder={wood ? "例：Ventus TR Blue" : "例：Modus 105"} onInput={(e) => set({ shaft: e.currentTarget.value })} />
         </label>
       </div>
-      <Multi
-        label="配重可以往哪裡移"
-        hint="沒有可調配重就都不勾"
-        options={(Object.keys(weightDirectionLabel) as WeightDirection[]).map((w) => ({ value: w, label: weightDirectionLabel[w] }))}
-        value={adj.weights}
-        onChange={(weights) => setAdj({ weights })}
-      />
-      <Multi
-        label="套筒可以調"
-        options={[{ value: "loft", label: "桿面角度（Loft）" }, { value: "lie", label: "Lie 角（直立／平）" }]}
-        value={[adj.sleeveLoft && "loft", adj.sleeveLie && "lie"].filter(Boolean) as ("loft" | "lie")[]}
-        onChange={(v) => setAdj({ sleeveLoft: v.includes("loft"), sleeveLie: v.includes("lie") })}
-      />
-      <label>
-        目前的設定
-        <input value={draft.adjustments} placeholder="例：9g×2 後方、4g×2 前方，套筒 STD" onInput={(e) => set({ adjustments: e.currentTarget.value })} />
-      </label>
+      <Choice label="硬度" options={withCurrent(FLEX_OPTIONS, draft.flex)} value={draft.flex} onChange={(flex) => set({ flex })} />
+      {wood && (
+        <Choice
+          label="轉折點"
+          options={withCurrent(KICK_POINT_OPTIONS, draft.kickPoint ?? "")}
+          value={draft.kickPoint ?? ""}
+          onChange={(kickPoint) => set({ kickPoint: kickPoint || undefined })}
+        />
+      )}
       <label>
         備註
         <input value={draft.notes} onInput={(e) => set({ notes: e.currentTarget.value })} />
@@ -308,6 +332,13 @@ function BagClubEditor({ club, isNew, onSave, onDelete, onCancel }: {
       {!isNew && <button type="button" class="link danger" onClick={onDelete}>從球袋移除</button>}
     </form>
   );
+}
+
+const BRAND_SUGGESTIONS = ["TaylorMade", "Callaway", "Titleist", "PING", "Cobra", "Mizuno", "Srixon", "Honma", "XXIO", "PXG", "Bridgestone", "Cleveland"];
+
+/** 選項裡沒有目前值（舊資料自由輸入）時，把它加進去才看得到 */
+function withCurrent(options: string[], current: string): string[] {
+  return current && !options.includes(current) ? [...options, current] : options;
 }
 
 /** 「AI 上網查規格」：查到後先給球友看，按「套用」才寫進這支桿 */
@@ -323,7 +354,11 @@ function SpecLookup({ club, onApply, onClear }: { club: BagClub; onApply: (s: Cl
     setBusy(true);
     setError("");
     try {
-      setFound(await lookupClubSpecs(settings.apiKey, { club: club.club, model: club.head, shaft: club.shaft }));
+      setFound(await lookupClubSpecs(settings.apiKey, {
+        club: club.club,
+        model: club.head,
+        shaft: [club.shaft, club.shaftWeight !== undefined ? `${club.shaftWeight} 克` : "", club.flex, club.kickPoint ? `${club.kickPoint}轉折` : ""].filter(Boolean).join("、"),
+      }));
     } catch (e) {
       setError(e instanceof CoachError ? e.message : "查詢失敗，請稍後再試。");
     } finally {
@@ -337,7 +372,7 @@ function SpecLookup({ club, onApply, onClear }: { club: BagClub; onApply: (s: Cl
         {busy ? "AI 搜尋中，約 30–90 秒…" : club.specs ? "🔎 重新上網查規格" : "🔎 AI 上網查這支桿的規格"}
       </button>
       {!hasKey && <p class="small muted">需要先到「設定」輸入 Claude API 金鑰。</p>}
-      {hasKey && !club.head.trim() && <p class="small muted">先填型號（品牌＋型號＋版本），AI 會查原廠規格和能怎麼調。</p>}
+      {hasKey && !club.head.trim() && <p class="small muted">先填廠牌和型號（版本有填更準），AI 會查原廠規格和能怎麼調。</p>}
       {error && <p class="error">{error}</p>}
       {shown && (
         <div class={`spec-card${pending ? " is-pending" : ""}`}>

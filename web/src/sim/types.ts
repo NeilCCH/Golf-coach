@@ -112,7 +112,16 @@ export interface Equipment {
   club?: string;
   /** 能怎麼調；沒填代表未知 */
   adjustable?: Adjustability;
+  /** 桿頭顯示名稱＝廠牌＋型號＋版本（舊資料只有這欄） */
   head: string;
+  /** 桿頭廠牌，例如 TaylorMade */
+  brand?: string;
+  /** 桿頭型號，例如 Qi4D */
+  model?: string;
+  /** 版本，例如 標準版、LS、Max */
+  version?: string;
+  /** 桿身轉折點（木桿用）：低／中低／中／中高／高 */
+  kickPoint?: string;
   loft: string;
   adjustments: string;
   shaft: string;
@@ -127,6 +136,66 @@ export interface Equipment {
 export const emptyEquipment: Equipment = { head: "", loft: "", adjustments: "", shaft: "", flex: "", notes: "" };
 
 export type BagClub = Equipment & { id: string; club: string };
+
+/** 木桿類（1 號木、球道木、混血桿）有可調配重、套筒與轉折點欄位；其餘用鐵桿表單 */
+export function isWoodType(club: string): boolean {
+  return /木|混血|driver|wood|hybrid/i.test(club);
+}
+
+export const FLEX_OPTIONS = ["L", "A", "R", "SR", "S", "X", "TX"];
+export const KICK_POINT_OPTIONS = ["低", "中低", "中", "中高", "高"];
+
+const BRANDS = [
+  "TaylorMade", "Callaway", "Titleist", "PING", "Cobra", "Mizuno", "Srixon", "Cleveland", "Honma", "XXIO",
+  "Bridgestone", "PXG", "Wilson", "Yonex", "Tour Edge", "Majesty", "Epon", "Miura", "Romaro", "Onoff", "Fourteen",
+];
+const VERSION_WORDS = /^(標準版?|LS|Max|Max ?D|Max ?Lite|Max ?Fast|Draw|D|Tour|Pro|HL|SFT|X|Triple Diamond|◆◆◆|Mini|Plus|Fast|Lite|女用|左手)$/i;
+
+/** 把舊資料的一行型號拆成廠牌／型號／版本（拆不出來就整行放型號） */
+export function splitHead(head: string): { brand: string; model: string; version: string } {
+  let rest = head.trim().replace(/\s+/g, " ");
+  let brand = "";
+  for (const b of BRANDS) {
+    if (rest.toLowerCase().startsWith(b.toLowerCase() + " ") || rest.toLowerCase() === b.toLowerCase()) {
+      brand = b;
+      rest = rest.slice(b.length).trim();
+      break;
+    }
+  }
+  let version = "";
+  const words = rest.split(" ");
+  for (let n = Math.min(2, words.length - 1); n >= 1; n--) {
+    const tail = words.slice(-n).join(" ");
+    if (VERSION_WORDS.test(tail)) {
+      version = tail;
+      rest = words.slice(0, -n).join(" ");
+      break;
+    }
+  }
+  return { brand, model: rest, version };
+}
+
+/** 桿頭顯示名稱 */
+export function headName(e: Pick<Equipment, "head" | "brand" | "model" | "version">): string {
+  const parts = [e.brand, e.model, e.version].map((x) => x?.trim()).filter(Boolean);
+  return parts.length ? parts.join(" ") : e.head;
+}
+
+/** 桿身一行說明：型號、重量、硬度、轉折點 */
+export function shaftLine(e: Pick<Equipment, "shaft" | "shaftWeight" | "flex" | "kickPoint">): string {
+  return [
+    e.shaft,
+    e.shaftWeight !== undefined ? `${e.shaftWeight} 克` : "",
+    e.flex && `${e.flex} 硬度`,
+    e.kickPoint && `${e.kickPoint}轉折`,
+  ].filter(Boolean).join("，");
+}
+
+/** 舊資料補上拆好的欄位 */
+export function withHeadParts<T extends Equipment>(e: T): T {
+  if (e.brand || e.model || e.version || !e.head) return e;
+  return { ...e, ...splitHead(e.head) };
+}
 
 export function newBagClub(club: string): BagClub {
   return { ...emptyEquipment, id: crypto.randomUUID(), club, adjustable: { weights: [], sleeveLoft: false, sleeveLie: false } };

@@ -217,3 +217,4 @@ select, input:not([type]), input[type="password"], input[type="text"], input[typ
 .spec-caveats { margin: 0; padding-left: 18px; font-size: 13px; color: var(--amber); }
 .spec-sources { font-size: 12px; margin: 0; color: var(--muted); word-break: break-all; }
 .spec-sources a { color: var(--brand); }
+.part-h { margin: 4px 0 -4px; font-size: 14px; color: var(--brand); letter-spacing: .05em; border-top: 1px solid #e3e6ee; padding-top: 10px; }
