@@ -205,3 +205,15 @@ select, input:not([type]), input[type="password"], input[type="text"], input[typ
 .compare { padding-left: 20px; line-height: 1.7; margin: 0; }
 .equip-line { margin: 10px 0 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .profile-prompt { border-color: var(--brand); }
+
+/* AI 上網查球桿規格 */
+.spec-lookup { display: flex; flex-direction: column; gap: 8px; }
+.spec-card { border: 1px solid #dfe3ec; border-radius: 12px; padding: 12px; background: #fff; display: flex; flex-direction: column; gap: 8px; }
+.spec-card.is-pending { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-bg); }
+.spec-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.spec-card dl { display: grid; grid-template-columns: 5.5em 1fr; gap: 4px 8px; margin: 0; font-size: 14px; line-height: 1.5; }
+.spec-card dt { color: var(--muted); }
+.spec-card dd { margin: 0; }
+.spec-caveats { margin: 0; padding-left: 18px; font-size: 13px; color: var(--amber); }
+.spec-sources { font-size: 12px; margin: 0; color: var(--muted); word-break: break-all; }
+.spec-sources a { color: var(--brand); }

@@ -1,3 +1,4 @@
+import { specLines } from "../profile/specLookup";
 import { handednessLabel } from "../types";
 import type { SimAnalysis } from "./diagnose";
 import { idealRange, rangeStatus, statusLabel } from "./ranges";
@@ -25,6 +26,7 @@ export function buildMarkdownReport(session: SimSession, analysis: SimAnalysis, 
     out.push(`* **桿身**：${[e.shaft, e.shaftWeight !== undefined ? `${e.shaftWeight} 克` : "", e.flex].filter(Boolean).join("，")}`);
   }
   if (e?.notes) out.push(`* **球具備註**：${e.notes}`);
+  for (const line of specLines(e?.specs)) out.push(`* ${line}`);
   const tempo = validTempo(session);
   if (tempo) {
     const ratio = tempo.backswing / tempo.downswing;

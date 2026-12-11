@@ -75,6 +75,35 @@ export interface Adjustability {
   sleeveLie: boolean;
 }
 
+/** AI 從網路查到的球桿原廠規格 */
+export interface ClubSpecs {
+  /** 查到的正式型號名稱 */
+  model: string;
+  /** 上市年份，查不到為空字串 */
+  year: string;
+  /** 可選的出廠桿面角度，例如 ["9°", "10.5°", "12°"] */
+  lofts: string[];
+  /** 套筒能怎麼調的說明，不可調為空字串 */
+  sleeve: string;
+  sleeveLoft: boolean;
+  sleeveLie: boolean;
+  /** 配重系統說明，沒有可調配重為空字串 */
+  weightSystem: string;
+  weights: WeightDirection[];
+  /** 原廠標準桿身 */
+  stockShafts: string[];
+  /** 其他規格（體積、Lie、長度等） */
+  otherSpecs: string[];
+  /** 這支桿的設計特性：適合誰、球路傾向 */
+  character: string;
+  /** 查不確定的地方 */
+  caveats: string[];
+  confidence: "high" | "medium" | "low";
+  sources: { title: string; url: string }[];
+  /** 查詢時間（ISO） */
+  fetchedAt: string;
+}
+
 /** 一支球桿的配置（欄位都是自由輸入）；型號欄位沿用 head 這個名稱 */
 export interface Equipment {
   /** 球袋中的唯一識別 */
@@ -91,6 +120,8 @@ export interface Equipment {
   shaftWeight?: number;
   flex: string;
   notes: string;
+  /** AI 上網查到的原廠規格（球友確認後才存） */
+  specs?: ClubSpecs;
 }
 
 export const emptyEquipment: Equipment = { head: "", loft: "", adjustments: "", shaft: "", flex: "", notes: "" };

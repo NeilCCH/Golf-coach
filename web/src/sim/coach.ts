@@ -2,6 +2,7 @@ import { MODEL, callClaude, parseJsonResponse } from "../coach/client";
 import { handednessLabel } from "../types";
 import type { SimAnalysis } from "./diagnose";
 import { idealRange, rangeStatus, statusLabel } from "./ranges";
+import { specLines } from "../profile/specLookup";
 import { SIM_FIELDS, formatValue, validTempo, type Equipment, type SimCoachFeedback, type SimSession, type SimShot } from "./types";
 
 // ---- 拍模擬器螢幕，讀出數字 ----
@@ -153,6 +154,7 @@ function equipmentLines(e?: Equipment): string[] {
     e.shaftWeight !== undefined && `桿身重量：${e.shaftWeight} 克`,
     e.flex && `硬度：${e.flex}`,
     e.notes && `備註：${e.notes}`,
+    ...specLines(e.specs),
   ].filter(Boolean) as string[];
   return lines.length ? lines : ["（未填寫）"];
 }

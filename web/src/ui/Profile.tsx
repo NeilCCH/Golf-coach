@@ -5,9 +5,11 @@ import {
   emptyProfile, type PlayerProfile,
 } from "../profile/types";
 import {
-  newBagClub, weightDirectionLabel, type Adjustability, type BagClub, type SimSession, type WeightDirection,
+  newBagClub, weightDirectionLabel, type Adjustability, type BagClub, type ClubSpecs, type SimSession, type WeightDirection,
 } from "../sim/types";
 import { settings } from "../storage/db";
+import { CoachError } from "../coach/client";
+import { confidenceLabel, lookupClubSpecs, specsToAdjustability } from "../profile/specLookup";
 import { CLUBS, handednessLabel, type Handedness, type ShotRecord, type ShotSetup } from "../types";
 
 interface Props {
@@ -241,6 +243,18 @@ function BagClubEditor({ club, isNew, onSave, onDelete, onCancel }: {
         型號
         <input value={draft.head} placeholder="例：TaylorMade Qi4D 標準版" onInput={(e) => set({ head: e.currentTarget.value })} />
       </label>
+      <SpecLookup
+        club={draft}
+        onApply={(specs) =>
+          setDraft((d) => ({
+            ...d,
+            specs,
+            adjustable: specsToAdjustability(specs),
+            loft: d.loft || (specs.lofts.length === 1 ? specs.lofts[0] : d.loft),
+          }))
+        }
+        onClear={() => set({ specs: undefined })}
+      />
       <div class="grid2">
         <label>
           桿面角度
@@ -293,5 +307,88 @@ function BagClubEditor({ club, isNew, onSave, onDelete, onCancel }: {
       </div>
       {!isNew && <button type="button" class="link danger" onClick={onDelete}>從球袋移除</button>}
     </form>
+  );
+}
+
+/** 「AI 上網查規格」：查到後先給球友看，按「套用」才寫進這支桿 */
+function SpecLookup({ club, onApply, onClear }: { club: BagClub; onApply: (s: ClubSpecs) => void; onClear: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [found, setFound] = useState<ClubSpecs | undefined>();
+  const hasKey = Boolean(settings.apiKey);
+  const shown = found ?? club.specs;
+  const pending = Boolean(found);
+
+  async function run() {
+    setBusy(true);
+    setError("");
+    try {
+      setFound(await lookupClubSpecs(settings.apiKey, { club: club.club, model: club.head, shaft: club.shaft }));
+    } catch (e) {
+      setError(e instanceof CoachError ? e.message : "查詢失敗，請稍後再試。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div class="spec-lookup">
+      <button type="button" class="button" disabled={busy || !club.head.trim() || !hasKey} onClick={run}>
+        {busy ? "AI 搜尋中，約 30–90 秒…" : club.specs ? "🔎 重新上網查規格" : "🔎 AI 上網查這支桿的規格"}
+      </button>
+      {!hasKey && <p class="small muted">需要先到「設定」輸入 Claude API 金鑰。</p>}
+      {hasKey && !club.head.trim() && <p class="small muted">先填型號（品牌＋型號＋版本），AI 會查原廠規格和能怎麼調。</p>}
+      {error && <p class="error">{error}</p>}
+      {shown && (
+        <div class={`spec-card${pending ? " is-pending" : ""}`}>
+          <div class="spec-head">
+            <strong>{shown.model}{shown.year ? `（${shown.year}）` : ""}</strong>
+            <span class={`chip${shown.confidence === "high" ? " chip-ok" : shown.confidence === "low" ? " chip-low" : ""}`}>
+              可信度{confidenceLabel[shown.confidence]}
+            </span>
+          </div>
+          <dl>
+            {shown.lofts.length > 0 && <><dt>桿面角度</dt><dd>{shown.lofts.join("、")}</dd></>}
+            <dt>套筒</dt><dd>{shown.sleeve || "不可調／未查到"}</dd>
+            <dt>配重</dt><dd>{shown.weightSystem || "不可調／未查到"}</dd>
+            {shown.weights.length > 0 && <><dt>可移方向</dt><dd>{shown.weights.map((w) => weightDirectionLabel[w].split("（")[0]).join("、")}</dd></>}
+            {shown.stockShafts.length > 0 && <><dt>原廠桿身</dt><dd>{shown.stockShafts.join("、")}</dd></>}
+            {shown.otherSpecs.length > 0 && <><dt>其他</dt><dd>{shown.otherSpecs.join("；")}</dd></>}
+            {shown.character && <><dt>設計特性</dt><dd>{shown.character}</dd></>}
+          </dl>
+          {shown.caveats.length > 0 && (
+            <ul class="spec-caveats">{shown.caveats.map((c) => <li>{c}</li>)}</ul>
+          )}
+          {shown.sources.length > 0 && (
+            <p class="spec-sources">
+              來源：{shown.sources.map((s, i) => (
+                <>{i > 0 && "、"}<a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></>
+              ))}
+            </p>
+          )}
+          {pending ? (
+            <div class="grid2">
+              <button type="button" class="button" onClick={() => setFound(undefined)}>不要套用</button>
+              <button
+                type="button"
+                class="button primary"
+                onClick={() => {
+                  onApply(found!);
+                  setFound(undefined);
+                }}
+              >
+                套用到這支桿
+              </button>
+            </div>
+          ) : (
+            <p class="small muted">
+              已套用（{new Date(shown.fetchedAt).toLocaleDateString("zh-TW")} 查詢）。下方「能怎麼調」已依規格勾好，請對照你手上的桿確認。
+              <button type="button" class="link danger" onClick={onClear}>移除規格</button>
+            </p>
+          )}
+          {pending && <p class="small muted">套用後會自動勾好下方「配重」「套筒」可調項目，按「儲存」才會存起來。</p>}
+        </div>
+      )}
+    </div>
   );
 }
