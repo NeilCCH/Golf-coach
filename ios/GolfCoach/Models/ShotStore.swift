@@ -92,7 +92,8 @@ final class ShotStore: ObservableObject {
         update(updated)
     }
 
-    func askCoach(_ shotID: UUID, sendFrames: Bool, equipment: BagClub? = nil) async throws {
+    func askCoach(_ shotID: UUID, sendFrames: Bool, equipment: BagClub? = nil,
+                  background: PlayerBackground? = nil) async throws {
         guard let shot = shot(id: shotID), let metrics = shot.metrics else { return }
         coaching.insert(shotID)
         defer { coaching.remove(shotID) }
@@ -113,7 +114,7 @@ final class ShotStore: ObservableObject {
         let client = AICoachClient(apiKey: KeychainStore.loadAPIKey())
         let feedback = try await client.review(setup: shot.setup, metrics: metrics,
                                                playbackSpeed: shot.playbackSpeed, keyframes: keyframes,
-                                               equipment: equipment)
+                                               equipment: equipment, background: background)
         guard var updated = self.shot(id: shotID) else { return }
         updated.coach = feedback
         updated.coachedAt = Date()

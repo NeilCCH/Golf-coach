@@ -84,11 +84,12 @@ struct AICoachClient {
     private static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
 
     func review(setup: ShotSetup, metrics: SwingMetrics, playbackSpeed: PlaybackSpeed,
-                keyframes: [CoachKeyframe], equipment: BagClub? = nil) async throws -> CoachFeedback {
+                keyframes: [CoachKeyframe], equipment: BagClub? = nil,
+                background: PlayerBackground? = nil) async throws -> CoachFeedback {
         guard !apiKey.isEmpty else { throw AICoachError.missingAPIKey }
 
         var content: [[String: Any]] = [
-            ["type": "text", "text": CoachPrompt.context(setup: setup, metrics: metrics, playbackSpeed: playbackSpeed, frameCount: keyframes.count, equipment: equipment)],
+            ["type": "text", "text": CoachPrompt.context(setup: setup, metrics: metrics, playbackSpeed: playbackSpeed, frameCount: keyframes.count, equipment: equipment, background: background)],
         ]
         for frame in keyframes {
             content.append(["type": "text", "text": "畫格：\(frame.label)（影片時間 \(String(format: "%.2f", frame.videoTime)) 秒）"])

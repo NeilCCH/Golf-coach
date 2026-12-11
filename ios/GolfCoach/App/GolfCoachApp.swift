@@ -4,12 +4,16 @@ import SwiftUI
 struct GolfCoachApp: App {
     @StateObject private var store = ShotStore()
     @StateObject private var bag = BagStore()
+    @StateObject private var profile = ProfileStore()
+    @StateObject private var sims = SimStore()
 
     var body: some Scene {
         WindowGroup {
             HomeView()
                 .environmentObject(store)
                 .environmentObject(bag)
+                .environmentObject(profile)
+                .environmentObject(sims)
                 .tint(Theme.brand)
         }
     }

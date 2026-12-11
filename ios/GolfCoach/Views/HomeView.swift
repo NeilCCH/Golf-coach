@@ -5,11 +5,13 @@ import UniformTypeIdentifiers
 
 struct HomeView: View {
     @EnvironmentObject private var store: ShotStore
-    @State private var path: [UUID] = []
+    @State private var path = NavigationPath()
     @State private var showCamera = false
     @State private var showSettings = false
-    @State private var showBag = false
+    @State private var showProfile = false
     @EnvironmentObject private var bag: BagStore
+    @EnvironmentObject private var profileStore: ProfileStore
+    @EnvironmentObject private var sims: SimStore
     @State private var pickedItem: PhotosPickerItem?
     @State private var importing = false
     @State private var errorMessage: String?
@@ -17,6 +19,20 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if profileStore.profile == nil {
+                    Section {
+                        Button { showProfile = true } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("先建立球友檔案").font(.headline)
+                                    Text("1 分鐘問卷＋球袋，AI 教練的建議會更貼近你").font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: "person.crop.circle.badge.plus")
+                            }
+                        }
+                    }
+                }
                 Section {
                     Button {
                         showCamera = true
@@ -45,10 +61,40 @@ struct HomeView: View {
                         .padding(.vertical, 6)
                     }
                     .disabled(importing)
+
+                    Button {
+                        let session = SimSession(club: store.setup.club, handedness: store.setup.handedness,
+                                                 equipment: bag.club(for: store.setup.club))
+                        sims.save(session)
+                        path.append(SimRoute(id: session.id))
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("模擬器數據").font(.headline)
+                                Text("拍模擬器螢幕或手動輸入，診斷球路與球具").font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "chart.bar.xaxis")
+                        }
+                        .padding(.vertical, 6)
+                    }
                 }
 
                 Section("拍攝設定") {
                     SetupFields(setup: $store.setup)
+                }
+
+                if !sims.sessions.isEmpty {
+                    Section("模擬器紀錄") {
+                        ForEach(sims.sessions) { session in
+                            NavigationLink(value: SimRoute(id: session.id)) {
+                                SimSessionRow(session: session)
+                            }
+                        }
+                        .onDelete { indexSet in
+                            indexSet.map { sims.sessions[$0].id }.forEach(sims.delete)
+                        }
+                    }
                 }
 
                 Section("揮桿紀錄") {
@@ -69,8 +115,8 @@ struct HomeView: View {
             .navigationTitle("高球教練")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showBag = true } label: { Image(systemName: "bag") }
-                        .accessibilityLabel("我的球袋")
+                    Button { showProfile = true } label: { Image(systemName: "person.crop.circle") }
+                        .accessibilityLabel("球友檔案")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
@@ -79,6 +125,9 @@ struct HomeView: View {
             }
             .navigationDestination(for: UUID.self) { id in
                 ShotDetailView(shotID: id)
+            }
+            .navigationDestination(for: SimRoute.self) { route in
+                SimSessionView(sessionID: route.id)
             }
             .overlay {
                 if importing {
@@ -103,8 +152,12 @@ struct HomeView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
-        .sheet(isPresented: $showBag) {
-            BagView().environmentObject(bag)
+        .sheet(isPresented: $showProfile) {
+            ProfileView()
+                .environmentObject(store)
+                .environmentObject(bag)
+                .environmentObject(profileStore)
+                .environmentObject(sims)
         }
         .onChange(of: pickedItem) { _, item in
             guard let item else { return }
@@ -132,6 +185,32 @@ struct HomeView: View {
             path.append(shot.id)
         } catch {
             errorMessage = "匯入失敗：\(error.localizedDescription)"
+        }
+    }
+}
+
+struct SimRoute: Hashable {
+    let id: UUID
+}
+
+struct SimSessionRow: View {
+    let session: SimSession
+
+    var body: some View {
+        let analysis = SimDiagnose.analyze(session)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(session.club).font(.headline)
+                Text("模擬器・\(analysis.shots.count) 球").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text(session.createdAt, format: .dateTime.month().day().hour().minute())
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let first = session.coach?.summary ?? analysis.diagnoses.first?.title {
+                Text(first).font(.subheadline).lineLimit(2)
+            } else if let flight = analysis.ballFlight {
+                Text("球路 \(flight)").font(.subheadline)
+            }
         }
     }
 }
