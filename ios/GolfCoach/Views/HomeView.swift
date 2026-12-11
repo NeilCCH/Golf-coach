@@ -8,6 +8,8 @@ struct HomeView: View {
     @State private var path: [UUID] = []
     @State private var showCamera = false
     @State private var showSettings = false
+    @State private var showBag = false
+    @EnvironmentObject private var bag: BagStore
     @State private var pickedItem: PhotosPickerItem?
     @State private var importing = false
     @State private var errorMessage: String?
@@ -67,6 +69,10 @@ struct HomeView: View {
             .navigationTitle("高球教練")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button { showBag = true } label: { Image(systemName: "bag") }
+                        .accessibilityLabel("我的球袋")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("設定")
                 }
@@ -96,6 +102,9 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+        .sheet(isPresented: $showBag) {
+            BagView().environmentObject(bag)
         }
         .onChange(of: pickedItem) { _, item in
             guard let item else { return }

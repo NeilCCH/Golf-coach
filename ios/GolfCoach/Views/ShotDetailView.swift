@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ShotDetailView: View {
     @EnvironmentObject private var store: ShotStore
+    @EnvironmentObject private var bag: BagStore
     @AppStorage("sendFramesToCoach") private var sendFrames = true
     let shotID: UUID
 
@@ -139,7 +140,7 @@ struct ShotDetailView: View {
 
     private func runCoach() async {
         do {
-            try await store.askCoach(shotID, sendFrames: sendFrames)
+            try await store.askCoach(shotID, sendFrames: sendFrames, equipment: store.shot(id: shotID).flatMap { bag.club(for: $0.setup.club) })
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -3,11 +3,13 @@ import SwiftUI
 @main
 struct GolfCoachApp: App {
     @StateObject private var store = ShotStore()
+    @StateObject private var bag = BagStore()
 
     var body: some Scene {
         WindowGroup {
             HomeView()
                 .environmentObject(store)
+                .environmentObject(bag)
                 .tint(Theme.brand)
         }
     }

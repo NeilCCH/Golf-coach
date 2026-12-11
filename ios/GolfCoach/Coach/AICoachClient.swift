@@ -58,6 +58,7 @@ enum AICoachError: LocalizedError {
     case truncated
     case emptyResponse
     case network(String)
+    case message(String)
 
     var errorDescription: String? {
         switch self {
@@ -69,6 +70,7 @@ enum AICoachError: LocalizedError {
         case .truncated: return "AI 教練的回覆被截斷，請再試一次。"
         case .emptyResponse: return "AI 教練沒有回傳內容，請再試一次。"
         case .network(let message): return "網路連線失敗：\(message)"
+        case .message(let text): return text
         }
     }
 }
@@ -82,11 +84,11 @@ struct AICoachClient {
     private static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
 
     func review(setup: ShotSetup, metrics: SwingMetrics, playbackSpeed: PlaybackSpeed,
-                keyframes: [CoachKeyframe]) async throws -> CoachFeedback {
+                keyframes: [CoachKeyframe], equipment: BagClub? = nil) async throws -> CoachFeedback {
         guard !apiKey.isEmpty else { throw AICoachError.missingAPIKey }
 
         var content: [[String: Any]] = [
-            ["type": "text", "text": CoachPrompt.context(setup: setup, metrics: metrics, playbackSpeed: playbackSpeed, frameCount: keyframes.count)],
+            ["type": "text", "text": CoachPrompt.context(setup: setup, metrics: metrics, playbackSpeed: playbackSpeed, frameCount: keyframes.count, equipment: equipment)],
         ]
         for frame in keyframes {
             content.append(["type": "text", "text": "畫格：\(frame.label)（影片時間 \(String(format: "%.2f", frame.videoTime)) 秒）"])
@@ -110,6 +112,12 @@ struct AICoachClient {
             "messages": [["role": "user", "content": content]],
         ]
 
+        return try Self.parse(try await post(body))
+    }
+
+    /// 送出 Messages API 請求，回傳原始 JSON
+    func post(_ body: [String: Any]) async throws -> Data {
+        guard !apiKey.isEmpty else { throw AICoachError.missingAPIKey }
         var request = URLRequest(url: Self.endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 180
@@ -118,9 +126,7 @@ struct AICoachClient {
         request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
         request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let data = try await send(request)
-        return try Self.parse(data)
+        return try await send(request)
     }
 
     /// 遇到 429／5xx／529 時最多重試 2 次。
@@ -170,7 +176,7 @@ struct AICoachClient {
         return try JSONDecoder().decode(CoachFeedback.self, from: json)
     }
 
-    private static func errorMessage(from data: Data) -> String {
+    static func errorMessage(from data: Data) -> String {
         struct Envelope: Decodable {
             struct Inner: Decodable { let message: String }
             let error: Inner
