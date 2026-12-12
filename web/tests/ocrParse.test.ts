@@ -61,3 +61,28 @@ describe("parseSimWords", () => {
     expect(parseSimWords(w).found).toBe(0);
   });
 });
+
+describe("photo quirks", () => {
+  it("reads 22.21 as 22.2 L and 50R as 5.0 R on a decimal screen", () => {
+    const w = [
+      ...words(20, 20, "Lateral yds"), ...words(20, 50, "22.21", 36),
+      ...words(260, 20, "Ball Speed mph"), ...words(260, 50, "137.9", 36),
+      ...words(500, 20, "Club Speed mph"), ...words(500, 50, "100.0", 36),
+      ...words(740, 20, "Spin Axis"), ...words(740, 50, "50R", 36),
+      ...words(20, 140, "Smash"), ...words(20, 170, "1.38", 36),
+      ...words(260, 140, "Shot Type"), ...words(260, 170, "Pull Fade", 36),
+    ];
+    const { shot } = parseSimWords(w);
+    expect(shot.lateral).toBe(-22.2);
+    expect(shot.spinAxis).toBe(5);
+    expect(shot.ballSpeed).toBe(137.9);
+    expect(shot.shotType).toBe("Pull Fade");
+  });
+
+  it("matches labels with a missing letter", () => {
+    const w = [...words(20, 20, "all Speed mph"), ...words(20, 50, "141.1", 36), ...words(260, 20, "Flight Ti"), ...words(260, 50, "5.7", 36)];
+    const { shot } = parseSimWords(w);
+    expect(shot.ballSpeed).toBe(141.1);
+    expect(shot.flightTime).toBe(5.7);
+  });
+});

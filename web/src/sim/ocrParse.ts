@@ -69,6 +69,45 @@ export function isLabelWord(text: string): boolean {
   return k.length >= 3 && ALIASES.some(([, names]) => names.some((n) => n.includes(k)));
 }
 
+/** 標籤後面常帶單位（Carry yds、Ball Speed mph），比對前拿掉 */
+const UNIT_SUFFIX = /(yds|yd|mph|rpm|ft|sec|deg|°|º|m|s)+$/;
+
+function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+/** 找標籤：完全相同最好；辨識常掉字或認錯一兩個字母（「all Speed」「Flight Ti」），容許小誤差 */
+export function matchAlias(text: string): SimField | undefined {
+  const raw = norm(text);
+  if (!raw || /^\d/.test(raw)) return undefined;
+  const keys = [...new Set([raw, raw.replace(UNIT_SUFFIX, "")])].filter(Boolean);
+  for (const key of keys) {
+    const exact = ALIASES.find(([, names]) => names.includes(key));
+    if (exact) return exact[0];
+  }
+  // 中文標籤不做模糊比對
+  for (const key of keys) {
+    if (!/^[a-z]+$/.test(key) || key.length < 5) continue;
+    let best: { field: SimField; d: number } | undefined;
+    for (const [field, names] of ALIASES) {
+      for (const n of names) {
+        if (!/^[a-z]+$/.test(n) || n.length < 5) continue;
+        const allowed = n.length >= 9 ? 2 : 1;
+        // 前段被截掉一部分也算（「flightti」→ flighttime），至少要 6 個字母
+        const d = key.length >= 6 && n.startsWith(key) ? 0.5 : editDistance(key, n);
+        if (d <= allowed && (!best || d < best.d)) best = { field, d };
+      }
+    }
+    if (best) return best.field;
+  }
+  return undefined;
+}
+
 const norm = (s: string) => s.toLowerCase().replace(/[\s.:：,_\-()（）]/g, "");
 
 interface Label {
@@ -78,6 +117,12 @@ interface Label {
 
 interface Num {
   value: number;
+  /** 原始文字有沒有小數點 */
+  hasDecimal: boolean;
+  /** L／R 和數字黏在同一個字裡（「50R」） */
+  glued?: boolean;
+  /** 「22.21」可能是「22.2 L」：L 被認成 1。只給左右方向欄位用 */
+  dirAlt?: number;
   /** 文字上帶的方向：L＝-1、R＝+1 */
   side?: number;
   box: Box;
@@ -128,6 +173,7 @@ function findNumbers(lines: OcrWord[][]): Num[] {
       const value = Number(raw);
       if (!Number.isFinite(value)) continue;
       let sideText = (m[1] ?? m[3])?.toUpperCase();
+      const glued = sideText !== undefined;
       let box: Box = w;
       // 方向字母分開辨識成另一個字：「4.8 L」「R 3.1」
       const next = line[i + 1];
@@ -140,7 +186,8 @@ function findNumbers(lines: OcrWord[][]): Num[] {
         sideText = prev.text.toUpperCase();
         box = union(box, prev);
       }
-      out.push({ value, side: sideText === "L" ? -1 : sideText === "R" ? 1 : undefined, box });
+      const dirAlt = !sideText && /^\d+\.\d[1lI|]$/.test(w.text.trim()) ? -Number(w.text.trim().slice(0, -1)) : undefined;
+      out.push({ value, hasDecimal: raw.includes("."), glued, dirAlt, side: sideText === "L" ? -1 : sideText === "R" ? 1 : undefined, box });
     }
   }
   return out;
@@ -155,13 +202,13 @@ function findLabels(lines: OcrWord[][]): Label[] {
       for (let i = 0; i + size <= line.length; i++) {
         if ([...Array(size).keys()].some((k) => used.has(i + k))) continue;
         const words = line.slice(i, i + size);
-        const key = norm(words.map((w) => w.text).join(""));
-        if (!key || /^\d/.test(key)) continue;
-        const hit = ALIASES.find(([, names]) => names.includes(key));
-        if (!hit) continue;
-        if (out.some((l) => l.field === hit[0])) continue;
+        // 標籤裡不會有數字：含數字的字（數值）不併進標籤
+        if (words.some((w) => /\d/.test(w.text))) continue;
+        const field = matchAlias(words.map((w) => w.text).join(""));
+        if (!field) continue;
+        if (out.some((l) => l.field === field)) continue;
         words.forEach((_, k) => used.add(i + k));
-        out.push({ field: hit[0], box: words.reduce<Box>((b, w) => union(b, w), words[0]) });
+        out.push({ field, box: words.reduce<Box>((b, w) => union(b, w), words[0]) });
       }
     }
   }
@@ -220,10 +267,16 @@ export function mergeWordSets(a: OcrWord[], b: OcrWord[]): OcrWord[] {
     const area = (r: OcrWord) => (r.x1 - r.x0) * (r.y1 - r.y0);
     return inter / (area(p) + area(q) - inter || 1);
   };
+  /** w 有多少比例落在 o 裡面（另一次辨識把同一個數字拆成碎片時） */
+  const covered = (w: OcrWord, o: OcrWord) => {
+    const ix = Math.max(0, Math.min(w.x1, o.x1) - Math.max(w.x0, o.x0));
+    const iy = Math.max(0, Math.min(w.y1, o.y1) - Math.max(w.y0, o.y0));
+    return (ix * iy) / ((w.x1 - w.x0) * (w.y1 - w.y0) || 1);
+  };
   const offset = Math.max(0, ...a.map((w) => w.line ?? 0)) + 1;
   const out = a.slice();
   for (const w of b) {
-    if (!out.some((o) => iou(o, w) > 0.3)) out.push({ ...w, line: w.line === undefined ? undefined : w.line + offset });
+    if (!out.some((o) => iou(o, w) > 0.3 || covered(w, o) > 0.6)) out.push({ ...w, line: w.line === undefined ? undefined : w.line + offset });
   }
   return out;
 }
@@ -234,12 +287,21 @@ export function parseSimWords(words: OcrWord[]): OcrParseResult {
   const labels = findLabels(lines);
   const nums = findNumbers(lines);
 
+  // 這個畫面的數字大多有小數點時，左右方向欄位的「50R」多半是「5.0 R」漏了小數點
+  const decimals = nums.filter((n) => n.value < 1000);
+  const decimalScreen = decimals.length >= 4 && decimals.filter((n) => n.hasDecimal).length / decimals.length >= 0.7;
+  if (decimalScreen) {
+    for (const n of nums) {
+      if (!n.hasDecimal && n.glued && n.side !== undefined && n.value >= 10 && n.value < 1000) n.dirAlt = (n.value / 10) * n.side;
+    }
+  }
+
   // 所有可能的配對依分數排序，貪婪地一個標籤配一個數字
   const pairs: { label: Label; num: Num; score: number }[] = [];
   for (const label of labels) {
     const [lo, hi] = RANGE[label.field];
     for (const num of nums) {
-      const v = DIRECTIONAL.has(label.field) ? Math.abs(num.value) : num.value;
+      const v = DIRECTIONAL.has(label.field) ? Math.abs(num.dirAlt ?? num.value) : num.value;
       if (v < (DIRECTIONAL.has(label.field) ? 0 : lo) || v > hi) continue;
       const s = score(label.box, num.box);
       if (s !== undefined) pairs.push({ label, num, score: s });
@@ -251,9 +313,31 @@ export function parseSimWords(words: OcrWord[]): OcrParseResult {
   for (const p of pairs) {
     if (shot[p.label.field] !== undefined || usedNums.has(p.num)) continue;
     let v = p.num.value;
-    if (DIRECTIONAL.has(p.label.field) && p.num.side !== undefined) v = Math.abs(v) * p.num.side;
+    if (DIRECTIONAL.has(p.label.field)) {
+      if (p.num.dirAlt !== undefined) v = p.num.dirAlt;
+      else if (p.num.side !== undefined) v = Math.abs(v) * p.num.side;
+    }
     shot[p.label.field] = v;
     usedNums.add(p.num);
   }
-  return { shot, found: Object.keys(shot).length };
+  const found = Object.keys(shot).length;
+  const shotType = findShotType(lines);
+  if (shotType) shot.shotType = shotType;
+  return { shot, found };
+}
+
+/** 球路文字（Pull Fade、Straight Draw…）；只認常見球路字，避免抓到其他文字 */
+function findShotType(lines: OcrWord[][]): string | undefined {
+  const dir = ["pull", "push", "straight", "center"];
+  const curve = ["fade", "draw", "slice", "hook", "straight"];
+  const cap = (s: string) => s[0].toUpperCase() + s.slice(1).toLowerCase();
+  let single: string | undefined;
+  for (const line of lines) {
+    const t = line.map((w) => w.text.toLowerCase().replace(/[^a-z]/g, ""));
+    for (let i = 0; i < t.length; i++) {
+      if (dir.includes(t[i]) && curve.includes(t[i + 1] ?? "")) return `${cap(t[i])} ${cap(t[i + 1])}`;
+      if (!single && ["fade", "draw", "slice", "hook", "pull", "push"].includes(t[i])) single = cap(t[i]);
+    }
+  }
+  return single;
 }

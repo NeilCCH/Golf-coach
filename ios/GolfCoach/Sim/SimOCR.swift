@@ -58,7 +58,64 @@ enum SimOCRParser {
         let value: Double
         let side: Double?
         let box: Box
-        init(value: Double, side: Double?, box: Box) { self.value = value; self.side = side; self.box = box }
+        /// 原始文字有沒有小數點
+        let hasDecimal: Bool
+        /// L／R 和數字黏在同一個字裡（「50R」）
+        let glued: Bool
+        /// 左右方向欄位用的另一種讀法：「22.21」是「22.2 L」、「50R」是「5.0 R」
+        var dirAlt: Double?
+        init(value: Double, side: Double?, box: Box, hasDecimal: Bool, glued: Bool, dirAlt: Double?) {
+            self.value = value; self.side = side; self.box = box
+            self.hasDecimal = hasDecimal; self.glued = glued; self.dirAlt = dirAlt
+        }
+    }
+
+    /// 標籤後面常帶單位（Carry yds、Ball Speed mph），比對前拿掉
+    private static let unitSuffix = try! NSRegularExpression(pattern: "(yds|yd|mph|rpm|ft|sec|deg|°|º|m|s)+$")
+
+    static func editDistance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        if a.isEmpty { return b.count }
+        if b.isEmpty { return a.count }
+        var prev = Array(0...b.count)
+        for i in 1...a.count {
+            var cur = [i] + Array(repeating: 0, count: b.count)
+            for j in 1...b.count {
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            prev = cur
+        }
+        return prev[b.count]
+    }
+
+    private static func isAsciiLetters(_ s: String) -> Bool {
+        !s.isEmpty && s.allSatisfy { $0.isASCII && $0.isLetter }
+    }
+
+    /// 找標籤：完全相同最好；辨識常掉字或認錯一兩個字母（「all Speed」「Flight Ti」），容許小誤差
+    static func matchAlias(_ text: String) -> SimField? {
+        let raw = norm(text)
+        guard let first = raw.first, !first.isNumber else { return nil }
+        let ns = raw as NSString
+        let stripped = unitSuffix.stringByReplacingMatches(in: raw, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+        let keys = Array(Set([raw, stripped])).filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+        for key in keys {
+            if let hit = aliases.first(where: { $0.1.contains(key) }) { return hit.0 }
+        }
+        // 中文標籤不做模糊比對
+        for key in keys where isAsciiLetters(key) && key.count >= 5 {
+            var best: (field: SimField, d: Double)?
+            for (field, names) in aliases {
+                for n in names where isAsciiLetters(n) && n.count >= 5 {
+                    let allowed: Double = n.count >= 9 ? 2 : 1
+                    // 後段被截掉也算（「flightti」→ flighttime），至少要 6 個字母
+                    let d = key.count >= 6 && n.hasPrefix(key) ? 0.5 : Double(editDistance(key, n))
+                    if d <= allowed && (best == nil || d < best!.d) { best = (field, d) }
+                }
+            }
+            if let best { return best.field }
+        }
+        return nil
     }
 
     static func norm(_ s: String) -> String {
@@ -144,6 +201,7 @@ enum SimOCRParser {
                     : numText.replacingOccurrences(of: ",", with: ".")
                 guard let value = Double(raw) else { continue }
                 var sideText = (group(1) ?? group(3))?.uppercased()
+                let gluedSide = sideText != nil
                 var b = box(w)
                 let gap = (w.y1 - w.y0) * 1.2
                 // 方向字母分開辨識成另一個字：「4.8 L」「R 3.1」
@@ -154,7 +212,14 @@ enum SimOCRParser {
                     sideText = line[i - 1].text.uppercased()
                     b = b.union(box(line[i - 1]))
                 }
-                out.append(Num(value: value, side: sideText == "L" ? -1 : sideText == "R" ? 1 : nil, box: b))
+                let glued = gluedSide
+                let trimmed = w.text.trimmingCharacters(in: .whitespaces)
+                var dirAlt: Double?
+                // 「22.21」：L 被認成 1
+                if sideText == nil, trimmed.range(of: #"^\d+\.\d[1lI|]$"#, options: .regularExpression) != nil,
+                   let v = Double(trimmed.dropLast()) { dirAlt = -v }
+                out.append(Num(value: value, side: sideText == "L" ? -1 : sideText == "R" ? 1 : nil, box: b,
+                               hasDecimal: raw.contains("."), glued: glued, dirAlt: dirAlt))
             }
         }
         return out
@@ -170,12 +235,12 @@ enum SimOCRParser {
                     let idx = Array(i..<(i + size))
                     if idx.contains(where: used.contains) { continue }
                     let words = idx.map { line[$0] }
-                    let key = norm(words.map(\.text).joined())
-                    guard let first = key.first, !first.isNumber else { continue }
-                    guard let hit = aliases.first(where: { $0.1.contains(key) }) else { continue }
-                    if out.contains(where: { $0.field == hit.0 }) { continue }
+                    // 標籤裡不會有數字：含數字的字（數值）不併進標籤
+                    if words.contains(where: { $0.text.contains(where: \.isNumber) }) { continue }
+                    guard let field = matchAlias(words.map(\.text).joined()) else { continue }
+                    if out.contains(where: { $0.field == field }) { continue }
                     idx.forEach { used.insert($0) }
-                    out.append(Label(field: hit.0, box: words.dropFirst().reduce(box(words[0])) { $0.union(box($1)) }))
+                    out.append(Label(field: field, box: words.dropFirst().reduce(box(words[0])) { $0.union(box($1)) }))
                 }
             }
         }
@@ -210,12 +275,20 @@ enum SimOCRParser {
         let labels = findLabels(lines)
         let nums = findNumbers(lines)
 
+        // 這個畫面的數字大多有小數點時，左右方向欄位的「50R」多半是「5.0 R」漏了小數點
+        let small = nums.filter { $0.value < 1000 }
+        if small.count >= 4, Double(small.filter(\.hasDecimal).count) / Double(small.count) >= 0.7 {
+            for n in nums where !n.hasDecimal && n.glued && n.value >= 10 && n.value < 1000 {
+                if let side = n.side { n.dirAlt = n.value / 10 * side }
+            }
+        }
+
         var pairs: [(label: Label, num: Num, score: Double)] = []
         for label in labels {
             guard let r = range[label.field] else { continue }
             for num in nums {
                 let directional = label.field.directional
-                let v = directional ? abs(num.value) : num.value
+                let v = directional ? abs(num.dirAlt ?? num.value) : num.value
                 let lo = directional ? 0 : r.lowerBound
                 guard v >= lo, v <= r.upperBound, let s = score(label.box, num.box) else { continue }
                 pairs.append((label, num, s))
@@ -227,11 +300,32 @@ enum SimOCRParser {
         for p in pairs {
             if shot[p.label.field] != nil || used.contains(ObjectIdentifier(p.num)) { continue }
             var v = p.num.value
-            if p.label.field.directional, let side = p.num.side { v = abs(v) * side }
+            if p.label.field.directional {
+                if let alt = p.num.dirAlt { v = alt } else if let side = p.num.side { v = abs(v) * side }
+            }
             shot[p.label.field] = v
             used.append(ObjectIdentifier(p.num))
         }
-        return (shot, shot.values.count)
+        let found = shot.values.count
+        shot.shotType = findShotType(lines)
+        return (shot, found)
+    }
+
+    /// 球路文字（Pull Fade、Straight Draw…）；只認常見球路字
+    static func findShotType(_ lines: [[OCRWord]]) -> String? {
+        let dir = ["pull", "push", "straight", "center"]
+        let curve = ["fade", "draw", "slice", "hook", "straight"]
+        var single: String?
+        for line in lines {
+            let t = line.map { String($0.text.lowercased().filter { $0.isASCII && $0.isLetter }) }
+            for i in t.indices {
+                if dir.contains(t[i]), i + 1 < t.count, curve.contains(t[i + 1]) {
+                    return t[i].capitalized + " " + t[i + 1].capitalized
+                }
+                if single == nil, ["fade", "draw", "slice", "hook", "pull", "push"].contains(t[i]) { single = t[i].capitalized }
+            }
+        }
+        return single
     }
 
     /// 一行文字切成字：空白分隔，中文和英數字之間也切開（「桿頭速度95.2」→「桿頭速度」「95.2」）

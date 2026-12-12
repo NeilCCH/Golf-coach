@@ -51,4 +51,22 @@ final class SimOCRTests: XCTestCase {
         let words = [w("Smash", 20, 20), w("12.0", 120, 20, 50)]
         XCTAssertNil(SimOCRParser.parse(words).shot[.smash])
     }
+
+    /// 翻拍照片常見的誤認：L 被認成 1、漏掉小數點、標籤掉字
+    func testPhotoQuirks() {
+        let words = [
+            w("Lateral", 20, 20), w("yds", 100, 20), w("22.21", 30, 60, 70, 30),
+            w("all", 320, 20), w("Speed", 360, 20), w("mph", 430, 20), w("137.9", 330, 60, 70, 30),
+            w("Club", 620, 20), w("Speed", 675, 20), w("100.0", 630, 60, 70, 30),
+            w("Spin", 920, 20), w("Axis", 975, 20), w("50R", 930, 60, 50, 30),
+            w("Flight", 20, 160), w("Ti", 90, 160), w("5.2", 30, 200, 40, 30),
+            w("Shot", 320, 160), w("Type", 375, 160), w("Pull", 330, 200, 50, 30), w("Fade", 390, 200, 50, 30),
+        ]
+        let (shot, _) = SimOCRParser.parse(words)
+        XCTAssertEqual(shot[.lateral], -22.2)
+        XCTAssertEqual(shot[.ballSpeed], 137.9)
+        XCTAssertEqual(shot[.spinAxis], 5)
+        XCTAssertEqual(shot[.flightTime], 5.2)
+        XCTAssertEqual(shot.shotType, "Pull Fade")
+    }
 }
