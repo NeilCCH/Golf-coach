@@ -53,6 +53,10 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
     setReadNotes(undefined);
     setReading(true);
     try {
+      if (!settings.apiKey) {
+        await readPhotosLocally(files.slice(0, 6));
+        return;
+      }
       const images = await Promise.all(files.slice(0, 6).map((f) => imageFileToJpegBase64(f)));
       const { shots, notes } = await readSimulatorPhotos(settings.apiKey, images);
       if (shots.length === 0) {
@@ -66,6 +70,28 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
     } finally {
       setReading(false);
     }
+  };
+
+  /** 沒有 API Key：用手機本機文字辨識，一張圖一球 */
+  const readPhotosLocally = async (files: File[]) => {
+    const { readSimPhotoLocally } = await import("../sim/ocr");
+    const shots: SimShot[] = [];
+    for (const file of files) {
+      const { shot, found } = await readSimPhotoLocally(file);
+      if (found >= 2) shots.push({ id: crypto.randomUUID(), ...shot });
+    }
+    if (shots.length === 0) {
+      setError("照片中認不出模擬器數字。請正對螢幕、拍清楚一點，或改用手動輸入。");
+      return;
+    }
+    if (shots.length === 1) {
+      // 只有一張：直接打開編輯畫面，確認後再存
+      setEditing(shots[0]);
+      setReadNotes("已用本機辨識讀出數字，請在下方對照螢幕檢查，沒讀到的欄位可以補上，再按儲存。");
+      return;
+    }
+    await update({ shots: [...session.shots, ...shots] });
+    setReadNotes(`已用本機辨識讀出 ${shots.length} 球。請點每一球對照螢幕檢查，尤其是左右方向。`);
   };
 
   const saveShot = async (shot: SimShot) => {
@@ -200,8 +226,8 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
       <section class="card">
         <h2>加入數據</h2>
         <div class="grid2">
-          <button type="button" class="button primary" disabled={reading || !settings.apiKey} onClick={() => photoInput.current?.click()}>
-            {reading ? "AI 讀取中…" : "拍螢幕／選截圖"}
+          <button type="button" class="button primary" disabled={reading} onClick={() => photoInput.current?.click()}>
+            {reading ? (settings.apiKey ? "AI 讀取中…" : "本機辨識中…") : "拍螢幕／選截圖"}
           </button>
           <button type="button" class="button" onClick={() => setEditing({ id: crypto.randomUUID() })}>手動輸入一球</button>
         </div>
@@ -209,7 +235,7 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
         <p class="muted small">
           {settings.apiKey
             ? "拍模擬器結果畫面，AI 會把數字讀出來；一次可選多張。讀完請對照螢幕檢查，方向統一為 L（左）／R（右）。"
-            : "拍螢幕讀數字需要在「設定」填 Claude API Key（選配）；沒有的話請用手動輸入，方向統一為 L（左）／R（右）。"}
+            : "拍模擬器結果畫面或選截圖，手機本機就能讀出數字（不用 API Key；第一次使用要下載約 7 MB 辨識資料）。一張圖算一球，讀完請對照螢幕檢查。"}
         </p>
         {readNotes && <p class="notice small" role="status">{readNotes}</p>}
       </section>

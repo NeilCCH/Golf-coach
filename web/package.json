@@ -12,8 +12,10 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.3.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "idb": "^8.0.4",
-    "preact": "^11.3.0"
+    "preact": "^11.3.0",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",

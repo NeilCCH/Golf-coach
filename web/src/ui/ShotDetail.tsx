@@ -19,7 +19,7 @@ import {
 } from "../types";
 import type { ShotActions } from "./App";
 import { playerBackground } from "../profile/background";
-import { activeShots, formatValue, SIM_FIELDS, withDerived, type SimSession } from "../sim/types";
+import { activeShots, formatValue, SIM_FIELDS, withDerived, type SimSession, type SimShot } from "../sim/types";
 import { ShotEditor } from "./SimSession";
 import { simLinkLines } from "../speed/simLink";
 import { ruleCoach } from "../coach/rules";
@@ -506,25 +506,83 @@ function SimLinkEditor({ shot, simSessions, onLink }: {
   onLink: (link: SimLink | undefined) => void;
 }) {
   const [mode, setMode] = useState<"closed" | "pick" | "manual">("closed");
+  const [draft, setDraft] = useState<Omit<SimShot, "id">>();
+  const [photoState, setPhotoState] = useState<string>();
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
   const sessions = linkableSessions(shot.setup.club, simSessions);
   const [sessionId, setSessionId] = useState(shot.simLink?.sessionId ?? sessions[0]?.id ?? "");
   const link = shot.simLink;
   const session = sessions.find((s) => s.id === sessionId);
 
+  /** 拍模擬器螢幕或選截圖：有 API Key 用 Claude 讀，沒有就用本機文字辨識 */
+  const readPhoto = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    setPhotoState(settings.apiKey ? "AI 讀取中…" : "本機辨識中…（第一次要下載辨識資料，請稍候）");
+    setPhotoBusy(true);
+    try {
+      let values: Omit<SimShot, "id"> | undefined;
+      if (settings.apiKey) {
+        const { imageFileToJpegBase64, readSimulatorPhotos } = await import("../sim/coach");
+        const { shots } = await readSimulatorPhotos(settings.apiKey, [await imageFileToJpegBase64(file)]);
+        if (shots[0]) {
+          const { id: _id, ...rest } = shots[0];
+          values = rest;
+        }
+      } else {
+        const { readSimPhotoLocally } = await import("../sim/ocr");
+        const { shot: read, found } = await readSimPhotoLocally(file);
+        if (found >= 2) values = read;
+      }
+      if (!values) {
+        setPhotoState("照片中認不出模擬器數字。請正對螢幕、拍清楚一點，或改用手動輸入。");
+        return;
+      }
+      const { sessionId: _s, simShotId: _i, ...old } = link ?? {};
+      setDraft({ ...old, ...values });
+      setPhotoState(undefined);
+      setMode("manual");
+    } catch {
+      setPhotoState("讀取照片失敗，請再試一次或改用手動輸入。");
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
   if (mode === "manual") {
     const { sessionId: _s, simShotId: _i, ...fields } = link ?? {};
     return (
-      <ShotEditor
-        shot={{ id: "link", ...fields }}
-        isNew={!link}
-        onCancel={() => setMode("closed")}
-        onSave={({ id: _id, excluded: _ex, ...values }) => {
-          onLink(values);
-          setMode("closed");
-        }}
-      />
+      <>
+        {draft && <p class="notice small" role="status">已從照片讀出數字，請對照螢幕檢查，尤其是左右方向；沒讀到的欄位可以補上。</p>}
+        <ShotEditor
+          shot={{ id: "link", ...(draft ?? fields) }}
+          isNew={!link}
+          onCancel={() => {
+            setDraft(undefined);
+            setMode("closed");
+          }}
+          onSave={({ id: _id, excluded: _ex, ...values }) => {
+            onLink(values);
+            setDraft(undefined);
+            setMode("closed");
+          }}
+        />
+      </>
     );
   }
+
+  const photoButton = (
+    <>
+      <button type="button" class={`button${link ? " small-button" : " primary"}`} disabled={photoBusy} onClick={() => photoInput.current?.click()}>
+        {link ? "重新拍照讀取" : "拍螢幕／選截圖"}
+      </button>
+      <input ref={photoInput} type="file" accept="image/*" hidden onChange={readPhoto} />
+    </>
+  );
+  const photoNote = photoState && <p class="notice small" role="status">{photoState}</p>;
 
   if (mode === "closed") {
     return link ? (
@@ -532,17 +590,21 @@ function SimLinkEditor({ shot, simSessions, onLink }: {
         <SimLinkData link={link} />
         <div class="row">
           <button type="button" class="button small-button" onClick={() => setMode("manual")}>編輯數據</button>
+          {photoButton}
           {sessions.length > 0 && <button type="button" class="button small-button" onClick={() => setMode("pick")}>改選場次</button>}
           <button type="button" class="button small-button" onClick={() => onLink(undefined)}>取消對應</button>
         </div>
+        {photoNote}
       </div>
     ) : (
       <div class="sim-link">
+        {photoButton}
+        {photoNote}
         {sessions.length > 0 && (
           <button type="button" class="button" onClick={() => setMode("pick")}>從模擬器紀錄選這一球</button>
         )}
-        <button type="button" class="button" onClick={() => setMode("manual")}>輸入這一球的模擬器數據</button>
-        <p class="muted tiny">補上模擬器數據後，會顯示在這裡、加入桿速校正，並一起給 AI 教練參考。</p>
+        <button type="button" class="button" onClick={() => setMode("manual")}>手動輸入數字</button>
+        <p class="muted tiny">拍模擬器這一球的結果畫面（或選截圖），手機會自動讀出數字{settings.apiKey ? "" : "，不用 API Key"}。補上模擬器數據後，會顯示在這裡、加入桿速校正，並一起給 AI 教練參考。</p>
       </div>
     );
   }

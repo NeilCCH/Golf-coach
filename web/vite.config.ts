@@ -33,7 +33,15 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,png,svg,wasm,task}"],
-        globIgnores: ["**/README.md"],
+        // 文字辨識檔案很大，第一次用到時才下載並快取，不放進安裝包
+        globIgnores: ["**/README.md", "ocr/**"],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.includes("/ocr/"),
+            handler: "CacheFirst",
+            options: { cacheName: "ocr", expiration: { maxEntries: 10 } },
+          },
+        ],
         maximumFileSizeToCacheInBytes: 30 * 1024 * 1024,
       },
     }),
