@@ -118,7 +118,19 @@ export interface SpeedEstimate {
   actual?: { clubSpeed?: number; ballSpeed?: number; carry?: number };
   /** 下桿取樣太少，手速不準 */
   lowFrameRate: boolean;
+  /** true＝用你的配對數據校正過；false＝一般比例粗估 */
+  calibratedModel?: boolean;
 }
+
+/**
+ * 還沒校正時的一般比例（桿速 mph ÷（手速 × 長度係數））。
+ * 依據：一號木桿頭速度約為雙手最高速度的 4.5 倍；2D 影片只量得到平面上的分量，
+ * 後方機位約量到 6 成、正面機位約 8 成半。軀幹長約 50 公分。
+ */
+const GENERIC_K: Record<CameraAngle, number> = { downTheLine: 8.4, faceOn: 5.9 };
+
+/** 軀幹（骨盆中心到頸部）長度的一般值（公尺），把比例單位換成公分、公尺／秒顯示 */
+export const TORSO_METERS = 0.5;
 
 /** 這支桿個人的 carry／桿速比與擊球效率（模擬器紀錄＋影片對應數據） */
 function personalRatios(club: string, simSessions: SimSession[], videoShots: ShotRecord[], excludeShotId: string) {
@@ -161,10 +173,11 @@ export function estimateSpeed(shot: ShotRecord, videoShots: ShotRecord[], simSes
     estimate.actual = { clubSpeed, ballSpeed, carry };
   }
   const model = fitModel(points);
-  if (!model) return estimate;
-
-  const v = model.k * hand * lengthFactor(shot.setup.club);
-  const err = model.errorMph * (estimate.lowFrameRate ? 1.5 : 1);
+  // 還沒校正：用一般比例粗估，範圍放寬到 ±20%
+  const k = model?.k ?? GENERIC_K[angle];
+  const v = k * hand * lengthFactor(shot.setup.club);
+  estimate.calibratedModel = !!model;
+  const err = (model ? model.errorMph : v * 0.2) * (estimate.lowFrameRate ? 1.5 : 1);
   estimate.clubSpeed = { value: v, lo: v - err, hi: v + err };
 
   const mine = personalRatios(shot.setup.club, simSessions, videoShots, shot.id);

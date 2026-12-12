@@ -92,8 +92,8 @@ export interface SwingMetrics {
   issues: string[];
 }
 
-/** 揮桿分析方法版本：2＝修正手出框、起始畫格的階段判斷並加入手速 */
-export const ANALYZER_VERSION = 2;
+/** 揮桿分析方法版本：2＝修正手出框、起始畫格的階段判斷並加入手速；3＝起桿點更靈敏 */
+export const ANALYZER_VERSION = 3;
 
 export function hasSwing(m: SwingMetrics): boolean {
   return m.phases.top !== undefined && m.phases.impact !== undefined;

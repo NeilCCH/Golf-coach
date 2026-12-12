@@ -67,7 +67,12 @@ describe("speed estimate", () => {
   it("needs enough calibration shots", () => {
     const e = estimateSpeed(shot("x", "7 號鐵", 7), calib.slice(0, MIN_POINTS - 1), [])!;
     expect(e.calibrated).toBe(MIN_POINTS - 1);
-    expect(e.clubSpeed).toBeUndefined();
+    // 還沒校正：一般比例粗估，範圍 ±20%
+    expect(e.calibratedModel).toBe(false);
+    const c = e.clubSpeed!;
+    expect(c.value).toBeCloseTo(5.9 * 7 * lengthFactor("7 號鐵"), 5);
+    expect(c.hi - c.lo).toBeCloseTo(c.value * 0.4, 5);
+    expect(e.carry).toBeDefined();
   });
 
   it("only uses the same camera angle and skips the shot itself", () => {
@@ -78,6 +83,7 @@ describe("speed estimate", () => {
 
   it("estimates club speed, transferring between clubs by length", () => {
     const e = estimateSpeed(shot("x", "1 號木", 7), calib, [])!;
+    expect(e.calibratedModel).toBe(true);
     expect(e.clubSpeed!.value).toBeCloseTo(truth(7, "1 號木"), 0);
     expect(e.clubSpeed!.lo).toBeLessThan(e.clubSpeed!.value);
     // 沒有 1 號木的模擬器數據：用一般值

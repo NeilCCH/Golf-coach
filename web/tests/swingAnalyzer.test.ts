@@ -129,6 +129,21 @@ describe("analyzeSwing", () => {
     expect(m.backswingSeconds!).toBeGreaterThan(m.downswingSeconds!);
   });
 
+  it("catches a slow, smooth takeaway", () => {
+    // 上桿前段很慢（緩起）：0.5 秒起桿，手的高度照平方曲線慢慢加速到 1.4 秒頂點
+    const seq = syntheticSwing();
+    seq.frames.forEach((f) => {
+      if (f.time >= 0.5 && f.time < 1.4) {
+        const y = 0.3 + 0.5 * ((f.time - 0.5) / 0.9) ** 2;
+        f.joints.leftWrist = { ...f.joints.leftWrist!, y };
+        f.joints.rightWrist = { ...f.joints.rightWrist!, y };
+      }
+    });
+    const m = analyzeSwing(seq);
+    expect(m.phases.takeaway!).toBeLessThan(0.66);
+    expect(m.backswingSeconds!).toBeGreaterThan(0.75);
+  });
+
   it("is not fooled by single glitch frames", () => {
     const seq = syntheticSwing();
     // 上桿途中一格手被誤判到腳邊，下桿途中一格誤判到頭上

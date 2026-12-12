@@ -8,6 +8,7 @@ export function Settings({ shots, simSessions }: { shots: ShotRecord[]; simSessi
   const [saved, setSaved] = useState(false);
   const [sendFrames, setSendFrames] = useState(settings.sendFrames);
   const [usage, setUsage] = useState<string>();
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     storageEstimate().then((e) => {
@@ -100,7 +101,21 @@ export function Settings({ shots, simSessions }: { shots: ShotRecord[]; simSessi
       <section class="card">
         <h2>版本</h2>
         <p class="small mono">{new Date(__BUILD_TIME__).toLocaleString("zh-TW", { hour12: false })}</p>
-        <p class="muted small">有新版時會在背景下載並自動重新整理。如果看起來還是舊版，把 App 完全關掉（從多工畫面滑掉）再打開一次。</p>
+        <p class="muted small">有新版時會在背景下載並自動重新整理。如果看起來還是舊版，按下面的按鈕，或把 App 完全關掉（從多工畫面滑掉）再打開。</p>
+        <button
+          type="button"
+          class="button"
+          disabled={checking}
+          onClick={async () => {
+            setChecking(true);
+            const reg = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
+            await reg?.update().catch(() => undefined);
+            // 新版下載好後 service worker 會自動接手並重新整理；保險起見再強制重新載入一次
+            setTimeout(() => location.reload(), 1500);
+          }}
+        >
+          {checking ? "檢查中…" : "檢查更新並重新載入"}
+        </button>
       </section>
     </div>
   );

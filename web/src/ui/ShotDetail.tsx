@@ -24,7 +24,8 @@ import { ShotEditor } from "./SimSession";
 import { simLinkLines } from "../speed/simLink";
 import { ruleCoach } from "../coach/rules";
 import { buildSharePrompt, jpegFile } from "../coach/share";
-import { estimateSpeed, linkableSessions, type SpeedEstimate } from "../speed/estimate";
+import { shiftText } from "../analysis/units";
+import { estimateSpeed, linkableSessions, TORSO_METERS, type SpeedEstimate } from "../speed/estimate";
 import type { SimLink } from "../types";
 
 interface Props {
@@ -256,7 +257,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
       )}
 
       {metrics && (metrics.analyzerVersion ?? 1) < ANALYZER_VERSION && progress === undefined && (
-        <p class="issue">分析方法已更新（修正上桿／下桿時間判斷、加入桿速估計），請按上方「重新分析」。</p>
+        <p class="issue">分析方法已更新（上桿／下桿時間判斷更準、加入桿速估計），請按上方「重新分析」。</p>
       )}
 
       {metrics && <MetricsCard metrics={metrics} onSeek={seek} />}
@@ -316,7 +317,6 @@ function MetricsCard({ metrics, onSeek }: { metrics: SwingMetrics; onSeek: (t: n
     ["收桿", metrics.phases.finish],
   ];
   const fmt = (v: number | undefined, f: (v: number) => string) => (v === undefined ? "無法計算" : f(v));
-  const sign = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
   return (
     <section class="card">
       <h2>動作階段（點選跳到該畫格）</h2>
@@ -334,8 +334,8 @@ function MetricsCard({ metrics, onSeek }: { metrics: SwingMetrics; onSeek: (t: n
         <dt>節奏比</dt><dd>{fmt(metrics.tempoRatio, (v) => `${v.toFixed(1)} : 1`)}</dd>
         <dt>軀幹角度（準備→擊球）</dt>
         <dd>{fmt(metrics.torsoTiltAddress, (a) => (metrics.torsoTiltImpact === undefined ? `${a.toFixed(0)}°` : `${a.toFixed(0)}° → ${metrics.torsoTiltImpact.toFixed(0)}°`))}</dd>
-        <dt>頭部位移（軀幹長度比例）</dt>
-        <dd>{fmt(metrics.headShiftX, (x) => `水平 ${sign(x)}・垂直 ${sign(metrics.headShiftY ?? 0)}`)}</dd>
+        <dt>頭部位移（準備→擊球）</dt>
+        <dd>{fmt(metrics.headShiftX, (x) => `約 ${shiftText(x, metrics.headShiftY)}`)}</dd>
         <dt>有效偵測畫格</dt><dd>{Math.round(metrics.validFrameRatio * 100)}%</dd>
       </dl>
       {metrics.issues.map((issue) => (
@@ -363,10 +363,10 @@ function SpeedCard({ shot, estimate, simSessions, onLink }: {
         <>
           <dl class="metrics">
             <dt>下桿手部最高速度</dt>
-            <dd>{estimate.handSpeed.toFixed(1)} 軀幹長／秒</dd>
+            <dd>約 {(estimate.handSpeed * TORSO_METERS).toFixed(1)} 公尺／秒</dd>
             {estimate.clubSpeed && (
               <>
-                <dt>估計桿頭速度</dt>
+                <dt>{estimate.calibratedModel ? "估計桿頭速度" : "桿頭速度（粗估）"}</dt>
                 <dd><strong>{r0(estimate.clubSpeed.value)} mph</strong> <small class="muted">（{r0(estimate.clubSpeed.lo)}–{r0(estimate.clubSpeed.hi)}）</small></dd>
                 <dt>估計球速</dt>
                 <dd>{r0(estimate.ballSpeed!.lo)}–{r0(estimate.ballSpeed!.hi)} mph</dd>
@@ -384,13 +384,17 @@ function SpeedCard({ shot, estimate, simSessions, onLink }: {
               </>
             )}
           </dl>
-          {estimate.clubSpeed ? (
+          {estimate.clubSpeed && (
             <p class="muted tiny">
-              依你 {estimate.calibrated} 球{angle}機位的影片＋模擬器配對校正；距離換算用
+              {estimate.calibratedModel
+                ? `依你 ${estimate.calibrated} 球${angle}機位的影片＋模擬器配對校正`
+                : "還沒校正，先用一般球友的手速與桿速比例粗估，誤差約 ±20%"}
+              ；距離換算用
               {estimate.basis?.personal ? `你這支桿 ${estimate.basis.n} 球模擬器數據` : "一般業餘球友的平均（這支桿的模擬器數據不到 3 球）"}。
               球速、距離還會受擊球點與發射條件影響，請當參考範圍。
             </p>
-          ) : (
+          )}
+          {!estimate.calibratedModel && (
             <div class="calib">
               <div class="row">
                 <span class="small">{angle}機位校正進度</span>
@@ -398,7 +402,7 @@ function SpeedCard({ shot, estimate, simSessions, onLink }: {
               </div>
               <progress value={Math.min(estimate.calibrated, estimate.needed)} max={estimate.needed} />
               <p class="muted tiny">
-                在模擬器打球時同時錄影，把影片對應到模擬器那一球。累積 {estimate.needed} 球同機位的配對後，就能只靠影片估計桿頭速度和距離。
+                在模擬器打球時同時錄影，輸入那一球的模擬器數據。累積 {estimate.needed} 球同機位的配對後，估計會換成你自己的比例，準很多。
               </p>
             </div>
           )}

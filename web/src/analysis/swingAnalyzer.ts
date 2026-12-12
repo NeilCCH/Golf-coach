@@ -91,11 +91,15 @@ export function analyzeSwing(sequence: PoseSequence, timeScale = 1): SwingMetric
 
   // 3. 準備姿勢：從上桿途中往回找，雙手最後一次「靜止」的位置就是起桿點。
   //    影片開頭可能還在走位、站直，不能直接當準備姿勢。
-  const still = stillIndexBefore(samples, iUp0, videoSeconds, timeScale);
+  // 雙手位置先用中位數濾波，起桿的細小動作才不會被雜訊蓋過
+  const xs = medianFilter(samples.map((p) => p.hands.x), 2);
+  const ys = medianFilter(samples.map((p) => p.hands.y), 2);
+  const hands: Point[] = xs.map((x, k) => ({ x, y: ys[k] }));
+  const still = stillIndexBefore(hands, times, iUp0, videoSeconds, timeScale);
   const addressIndex = still;
   const restStart = findIndexAtOrAfter(times, times[addressIndex] - videoSeconds(0.15));
   const addressY = median(y.slice(restStart, addressIndex + 1));
-  const addressHands = samples[addressIndex].hands;
+  const addressHands = hands[addressIndex];
   metrics.phases.address = samples[addressIndex].time;
 
   const maxY = Math.max(...y.slice(addressIndex));
@@ -123,12 +127,12 @@ export function analyzeSwing(sequence: PoseSequence, timeScale = 1): SwingMetric
   const top = plateauCenter(y, iUp, topEnd, 0.03 * range);
   metrics.phases.top = samples[top].time;
 
-  // 起桿：從頂點往回，雙手離開準備位置的那一格
-  const moveThreshold = Math.max(0.02, 0.08 * range);
+  // 起桿：準備之後，雙手開始離開準備位置的第一格（連續兩格）。門檻很小，慢慢起桿的前段也算進上桿
+  const moveThreshold = Math.max(0.01, 0.02 * range);
   let takeaway = addressIndex;
-  for (let i = top; i > addressIndex; i--) {
-    if (distance(samples[i - 1].hands, addressHands) <= moveThreshold) {
-      takeaway = i;
+  for (let i = addressIndex + 1; i <= top; i++) {
+    if (distance(hands[i], addressHands) > moveThreshold && (i + 1 > top || distance(hands[i + 1], addressHands) > moveThreshold)) {
+      takeaway = i - 1;
       break;
     }
   }
@@ -295,22 +299,20 @@ function plausibleTilt(deg: number | undefined): number | undefined {
  * 從 from 往回找雙手「靜止」的最後一格（約 0.2 秒內移動很少）。找不到就回傳第一格。
  * 速度用真實時間計算，慢動作影片也適用。
  */
-function stillIndexBefore(samples: Sample[], from: number, videoSeconds: (s: number) => number, timeScale: number): number {
+function stillIndexBefore(hands: Point[], times: number[], from: number, videoSeconds: (s: number) => number, timeScale: number): number {
   const half = videoSeconds(0.1);
-  const times = samples.map((s) => s.time);
   for (let i = Math.max(0, from); i >= 0; i--) {
     const lo = findIndexAtOrAfter(times, times[i] - half);
-    const hi = Math.min(samples.length - 1, findIndexAtOrAfter(times, times[i] + half));
+    const hi = Math.min(hands.length - 1, findIndexAtOrAfter(times, times[i] + half));
     const dt = (times[hi] - times[lo]) * (timeScale > 0 ? timeScale : 1);
     if (hi <= lo || dt <= 0) continue;
-    const speed = distance(samples[hi].hands, samples[lo].hands) / dt;
-    if (speed < STILL_SPEED) return i;
+    if (distance(hands[hi], hands[lo]) / dt < STILL_SPEED) return i;
   }
   return 0;
 }
 
 /** 每秒移動少於畫面高度的這個比例，視為靜止 */
-const STILL_SPEED = 0.15;
+const STILL_SPEED = 0.1;
 
 /** 第一個時間 ≥ t 的索引；都比 t 小就回傳最後一格 */
 function findIndexAtOrAfter(times: number[], t: number): number {
