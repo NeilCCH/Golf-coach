@@ -238,7 +238,7 @@ struct SetupFields: View {
 
     var body: some View {
         Picker("球桿", selection: $setup.club) {
-            ForEach(ShotSetup.clubs, id: \.self) { Text($0).tag($0) }
+            ForEach(ShotSetup.clubOptions(setup.club), id: \.self) { Text($0).tag($0) }
         }
         Picker("慣用手", selection: $setup.handedness) {
             ForEach(Handedness.allCases) { Text($0.label).tag($0) }

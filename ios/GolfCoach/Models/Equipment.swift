@@ -99,9 +99,9 @@ struct BagClub: Codable, Identifiable, Equatable {
     static let kickPointOptions = ["低", "中低", "中", "中高", "高"]
     static let brandSuggestions = ["TaylorMade", "Callaway", "Titleist", "PING", "Cobra", "Mizuno", "Srixon", "Honma", "XXIO", "PXG", "Bridgestone", "Cleveland"]
 
-    /// 木桿類（1 號木、球道木、混血桿）
+    /// 木桿類（1 號木、球道木、小雞腿）
     static func isWoodType(_ club: String) -> Bool {
-        club.contains("木") || club.contains("混血") || club.range(of: "driver|wood|hybrid", options: [.regularExpression, .caseInsensitive]) != nil
+        club.contains("木") || club.contains("小雞腿") || club.contains("混血") || club.range(of: "driver|wood|hybrid", options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     var isWood: Bool { Self.isWoodType(club) }

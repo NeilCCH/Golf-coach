@@ -70,6 +70,12 @@ export function Profile({ setup, onSetupChange, simSessions, videoShots }: Props
   const [bag, setBag] = useState<BagClub[]>(() => settings.bag);
   const [editingClub, setEditingClub] = useState<BagClub>();
   const [newClub, setNewClub] = useState(() => CLUBS.find((c) => !settings.bag.some((b) => b.club === c)) ?? CLUBS[0]);
+  /** 還沒加入的球桿；剛加入的那支從選單消失後，自動換成下一支 */
+  const available = CLUBS.filter((c) => !bag.some((b) => b.club === c));
+  const pickClub = available.includes(newClub) ? newClub : available[0];
+  /** 依球桿長短排序（1 號木在前），清單外的舊名稱放最後 */
+  const order = (club: string) => (CLUBS.includes(club) ? CLUBS.indexOf(club) : CLUBS.length);
+  const sortedBag = bag.slice().sort((a, b) => order(a.club) - order(b.club));
 
   const insights = useMemo(() => computeInsights(simSessions, videoShots, settings.profile), [simSessions, videoShots, profileSaved]);
   const edit = (patch: Partial<PlayerProfile>) => {
@@ -139,7 +145,7 @@ export function Profile({ setup, onSetupChange, simSessions, videoShots }: Props
         <p class="muted small">不用找型號資料庫：填你的型號，再勾「這支桿能怎麼調」。App 給球具建議時，只會建議這支桿做得到的調整。</p>
         {bag.length === 0 && <p class="muted">還沒有球桿。先加一號木。</p>}
         <ul class="list">
-          {bag.map((c) => (
+          {sortedBag.map((c) => (
             <li key={c.id} class="list-item">
               <button type="button" class="list-link sim-shot-main" onClick={() => setEditingClub(c)}>
                 <span class="row"><strong>{c.club}</strong><small class="muted">{headName(c) || "未填型號"}</small></span>
@@ -167,13 +173,16 @@ export function Profile({ setup, onSetupChange, simSessions, videoShots }: Props
             isNew={!bag.some((b) => b.id === editingClub.id)}
           />
         ) : (
-          <div class="row">
-            <select value={newClub} onChange={(e) => setNewClub(e.currentTarget.value)} aria-label="要加入的球桿">
-              {CLUBS.filter((c) => !bag.some((b) => b.club === c)).map((c) => <option key={c}>{c}</option>)}
-            </select>
-            <button type="button" class="button grow" onClick={() => setEditingClub(newBagClub(newClub))}>加入球袋</button>
-          </div>
+          available.length > 0 && (
+            <div class="row">
+              <select value={pickClub} onChange={(e) => setNewClub(e.currentTarget.value)} aria-label="要加入的球桿">
+                {available.map((c) => <option key={c}>{c}</option>)}
+              </select>
+              <button type="button" class="button grow" onClick={() => setEditingClub(newBagClub(pickClub))}>加入球袋</button>
+            </div>
+          )
         )}
+        <p class="muted tiny">可加入 1 號木、3／4／5／7／9 號木、2–6 號小雞腿、鐵桿與挖起桿；推桿不用加。</p>
       </section>
 
       <section class="card">

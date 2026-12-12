@@ -16,7 +16,7 @@ struct IdealRange: Equatable {
 enum SimRanges {
     static func smashRange(_ club: String) -> (Double, Double) {
         if SimMath.isDriver(club) { return (1.45, 1.5) }
-        if club.contains("木") || club.contains("混血") { return (1.42, 1.48) }
+        if club.contains("木") || club.contains("小雞腿") || club.contains("混血") { return (1.42, 1.48) }
         if club.range(of: "[34] 號鐵", options: .regularExpression) != nil { return (1.36, 1.42) }
         if club.range(of: "[567] 號鐵", options: .regularExpression) != nil { return (1.33, 1.4) }
         if club.range(of: "[89] 號鐵", options: .regularExpression) != nil { return (1.28, 1.36) }

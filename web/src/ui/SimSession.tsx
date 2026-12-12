@@ -9,7 +9,7 @@ import { SIM_FIELDS, formatValue, withDerived, type SimField, type SimSession as
 import { bagClubFor, settings } from "../storage/db";
 import { playerBackground } from "../profile/background";
 import { profileLines } from "../profile/types";
-import { CLUBS, handednessLabel, type Handedness, type ShotRecord } from "../types";
+import { clubOptions, handednessLabel, type Handedness, type ShotRecord } from "../types";
 
 interface Props {
   session: Session;
@@ -190,7 +190,7 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
               value={session.club}
               onChange={(e) => void update({ club: e.currentTarget.value, equipment: bagClubFor(e.currentTarget.value) })}
             >
-              {CLUBS.map((c) => <option key={c}>{c}</option>)}
+              {clubOptions(session.club).map((c) => <option key={c}>{c}</option>)}
             </select>
           </label>
           <label>

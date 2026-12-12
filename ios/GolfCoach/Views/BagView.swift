@@ -35,7 +35,7 @@ struct BagView: View {
                     }
                     .onDelete { indexSet in indexSet.map { bag.clubs[$0] }.forEach(bag.delete) }
                 } footer: {
-                    Text("木桿記球頭廠牌、型號、版本與配重可調參數，桿身重量、硬度、轉折點；鐵桿記桿頭廠牌、型號、版本，桿身重量、硬度。")
+                    Text("可加入 1 號木、3／4／5／7／9 號木、2–6 號小雞腿、鐵桿與挖起桿；推桿不用加。木桿記球頭廠牌、型號、版本與配重可調參數，桿身重量、硬度、轉折點；鐵桿記桿頭廠牌、型號、版本，桿身重量、硬度。")
                 }
             }
             .navigationTitle("我的球袋")

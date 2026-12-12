@@ -133,3 +133,13 @@ describe("simLinkLines", () => {
     expect(line).toContain("球路 Draw");
   });
 });
+
+describe("club lengths for woods and hybrids", () => {
+  it("orders fairway woods and hybrids between driver and irons", async () => {
+    const { clubLength } = await import("../src/speed/estimate");
+    const names = ["1 號木", "3 號木", "5 號木", "7 號木", "9 號木", "3 號小雞腿", "5 號小雞腿", "3 號鐵", "7 號鐵"];
+    const lengths = names.map(clubLength);
+    for (let i = 1; i < lengths.length; i++) expect(lengths[i]).toBeLessThan(lengths[i - 1]);
+    expect(clubLength("混血桿")).toBe(40.5);
+  });
+});

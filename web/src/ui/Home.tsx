@@ -1,5 +1,5 @@
 import { useRef, useState } from "preact/hooks";
-import { CLUBS, GOALS, cameraAngleLabel, handednessLabel, sourceLabel } from "../types";
+import { clubOptions, GOALS, cameraAngleLabel, handednessLabel, sourceLabel } from "../types";
 import type { CameraAngle, Handedness, ShotRecord, ShotSetup } from "../types";
 import { MAX_RECORDING_SECONDS } from "./Capture";
 import { settings } from "../storage/db";
@@ -102,7 +102,7 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
           <label>
             球桿
             <select value={setup.club} onChange={(e) => onSetupChange({ ...setup, club: e.currentTarget.value })}>
-              {CLUBS.map((c) => <option key={c}>{c}</option>)}
+              {clubOptions(setup.club).map((c) => <option key={c}>{c}</option>)}
             </select>
           </label>
           <label>

@@ -12,7 +12,7 @@ export interface IdealRange {
 /** 依球桿類別的擊球效率（Smash）理想區間 */
 function smashRange(club: string): [number, number] {
   if (isDriver(club)) return [1.45, 1.5];
-  if (/木|混血/.test(club)) return [1.42, 1.48];
+  if (/木|小雞腿|混血/.test(club)) return [1.42, 1.48];
   if (/[34] 號鐵/.test(club)) return [1.36, 1.42];
   if (/[567] 號鐵/.test(club)) return [1.33, 1.4];
   if (/[89] 號鐵/.test(club)) return [1.28, 1.36];

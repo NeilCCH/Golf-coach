@@ -137,9 +137,9 @@ export const emptyEquipment: Equipment = { head: "", loft: "", adjustments: "", 
 
 export type BagClub = Equipment & { id: string; club: string };
 
-/** 木桿類（1 號木、球道木、混血桿）有可調配重、套筒與轉折點欄位；其餘用鐵桿表單 */
+/** 木桿類（1 號木、球道木、小雞腿）有可調配重、套筒與轉折點欄位；其餘用鐵桿表單 */
 export function isWoodType(club: string): boolean {
-  return /木|混血|driver|wood|hybrid/i.test(club);
+  return /木|小雞腿|混血|driver|wood|hybrid/i.test(club);
 }
 
 export const FLEX_OPTIONS = ["L", "A", "R", "SR", "S", "X", "TX"];

@@ -15,7 +15,16 @@ export const playbackSpeedLabel: Record<PlaybackSpeed, string> = {
 /** 真實秒數 = 影片秒數 × timeScale */
 export const playbackTimeScale: Record<PlaybackSpeed, number> = { realTime: 1, slow4x: 0.25, slow8x: 0.125 };
 
-export const CLUBS = ["1 號木", "3 號木", "混血桿", "4 號鐵", "5 號鐵", "6 號鐵", "7 號鐵", "8 號鐵", "9 號鐵", "P 桿", "A 桿", "S 桿", "L 桿"];
+export const CLUBS = [
+  "1 號木", "3 號木", "4 號木", "5 號木", "7 號木", "9 號木",
+  "2 號小雞腿", "3 號小雞腿", "4 號小雞腿", "5 號小雞腿", "6 號小雞腿",
+  "3 號鐵", "4 號鐵", "5 號鐵", "6 號鐵", "7 號鐵", "8 號鐵", "9 號鐵", "P 桿", "A 桿", "S 桿", "L 桿",
+];
+
+/** 選單選項；舊紀錄的球桿名稱（例如「混血桿」）不在清單裡時也保留，避免被換掉 */
+export function clubOptions(current?: string): string[] {
+  return current && !CLUBS.includes(current) ? [current, ...CLUBS] : CLUBS;
+}
 export const GOALS = ["出球方向", "擊球距離", "揮桿節奏", "姿勢穩定", "自由練習"];
 
 export interface ShotSetup {

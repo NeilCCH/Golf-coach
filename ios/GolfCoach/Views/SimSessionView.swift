@@ -54,7 +54,7 @@ struct SimSessionView: View {
                 Picker("球桿", selection: Binding(get: { session.club }, set: { club in
                     update { $0.club = club; $0.equipment = bag.club(for: club) }
                 })) {
-                    ForEach(ShotSetup.clubs, id: \.self) { Text($0).tag($0) }
+                    ForEach(ShotSetup.clubOptions(session.club), id: \.self) { Text($0).tag($0) }
                 }
                 Picker("慣用手", selection: Binding(get: { session.handedness }, set: { h in update { $0.handedness = h } })) {
                     ForEach(Handedness.allCases) { Text($0.label).tag($0) }
