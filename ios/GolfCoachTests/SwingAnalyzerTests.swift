@@ -141,6 +141,21 @@ final class SwingAnalyzerTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(m.backswingSeconds), try XCTUnwrap(m.downswingSeconds))
     }
 
+    func testSlowSmoothTakeaway() throws {
+        // 上桿前段很慢（緩起）：手的高度照平方曲線慢慢加速到 1.4 秒頂點
+        var seq = syntheticSwing()
+        for k in seq.frames.indices {
+            let t = seq.frames[k].time
+            if t >= 0.5 && t < 1.4 {
+                let y = 0.3 + 0.5 * pow((t - 0.5) / 0.9, 2)
+                seq.frames[k].joints = withHands(seq.frames[k].joints, x: 0.52, y: y)
+            }
+        }
+        let m = SwingAnalyzer.analyze(seq)
+        XCTAssertLessThan(try XCTUnwrap(m.phases.takeaway), 0.66)
+        XCTAssertGreaterThan(try XCTUnwrap(m.backswingSeconds), 0.75)
+    }
+
     func testSingleGlitchFrames() throws {
         var seq = syntheticSwing()
         for (t, y) in [(1.0, 0.05), (1.55, 0.95)] {

@@ -9,6 +9,11 @@ import Foundation
 enum SpeedEstimator {
     static let minPoints = 5
 
+    /// 還沒校正時的一般比例（桿速 mph ÷（手速 × 長度係數））。
+    /// 一號木桿頭速度約為雙手最高速度的 4.5 倍；2D 影片只量得到平面上的分量，
+    /// 後方機位約量到 6 成、正面機位約 8 成半。軀幹長約 50 公分。
+    static func genericK(_ angle: CameraAngle) -> Double { angle == .downTheLine ? 8.4 : 5.9 }
+
     /// 標準球桿長度（吋）
     private static let clubLengths: [(String, Double)] = [
         ("1 號木", 45.75), ("3 號木", 43), ("5 號木", 43), ("混血", 40.5),
@@ -94,6 +99,8 @@ enum SpeedEstimator {
         var basisCount = 0
         /// 下桿取樣太少，手速不準
         var lowFrameRate: Bool
+        /// true＝用你的配對數據校正過；false＝一般比例粗估
+        var calibratedModel = false
     }
 
     /// 這支桿個人的 carry／桿速比與擊球效率（模擬器紀錄＋影片對應數據）
@@ -123,10 +130,12 @@ enum SpeedEstimator {
         let points = calibrationPoints(videos).filter { $0.cameraAngle == angle && $0.shotID != shot.id }
         var e = Estimate(handSpeed: hand, cameraAngle: angle, calibrated: points.count,
                          lowFrameRate: (shot.metrics?.downswingFrames ?? 0) < 8)
-        guard let model = fit(points) else { return e }
-
-        let v = model.k * hand * lengthFactor(shot.setup.club)
-        let err = model.errorMph * (e.lowFrameRate ? 1.5 : 1)
+        // 還沒校正：用一般比例粗估，範圍放寬到 ±20%
+        let model = fit(points)
+        let k = model?.k ?? genericK(angle)
+        let v = k * hand * lengthFactor(shot.setup.club)
+        e.calibratedModel = model != nil
+        let err = (model?.errorMph ?? v * 0.2) * (e.lowFrameRate ? 1.5 : 1)
         e.clubSpeed = Range(value: v, lo: v - err, hi: v + err)
 
         let mine = personalRatios(club: shot.setup.club, sims: sims, videos: videos, exclude: shot.id)

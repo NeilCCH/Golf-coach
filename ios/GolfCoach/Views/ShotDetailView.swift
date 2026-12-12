@@ -71,7 +71,7 @@ struct ShotDetailView: View {
 
                 if let metrics = shot.metrics {
                     if (metrics.analyzerVersion ?? 1) < SwingAnalyzer.version && !store.analyzing.contains(shot.id) {
-                        Label("分析方法已更新（修正上桿／下桿時間判斷、加入桿速估計），請按上方「重新分析」。",
+                        Label("分析方法已更新（上桿／下桿時間判斷更準、加入桿速估計），請按上方「重新分析」。",
                               systemImage: "arrow.clockwise")
                             .font(.footnote).foregroundStyle(Theme.amber)
                     }
@@ -286,9 +286,7 @@ struct MetricsCard: View {
             row("下桿時間", metrics.downswingSeconds.map { String(format: "%.2f 秒", $0) })
             row("節奏比", metrics.tempoRatio.map { String(format: "%.1f : 1", $0) })
             row("軀幹角度（準備→擊球）", tilt)
-            row("頭部位移（軀幹長度比例）", metrics.headShiftX.map { x in
-                String(format: "水平 %+.2f・垂直 %+.2f", x, metrics.headShiftY ?? 0)
-            })
+            row("頭部位移（準備→擊球）", metrics.headShiftX.map { "約 " + BodyUnits.shiftText(x: $0, y: metrics.headShiftY) })
             row("有效偵測畫格", "\(Int(metrics.validFrameRatio * 100))%")
 
             if !metrics.issues.isEmpty {

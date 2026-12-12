@@ -69,8 +69,8 @@ struct SwingMetrics: Codable, Equatable {
 // MARK: - 揮桿分析
 
 enum SwingAnalyzer {
-    /// 2＝修正手出框、起始畫格的階段判斷並加入手速
-    static let version = 2
+    /// 2＝修正手出框、起始畫格的階段判斷並加入手速；3＝起桿點更靈敏
+    static let version = 3
     static let minConfidence = 0.3
     /// 手腕高於這個高度（畫面上緣附近）時，即使可信度低也保留
     static let topEdge = 0.97
@@ -83,7 +83,7 @@ enum SwingAnalyzer {
     /// 軀幹角度超過這個值（幾乎躺平），視為偵測錯誤
     static let maxTilt = 70.0
     /// 每秒移動少於畫面高度的這個比例，視為靜止
-    static let stillSpeed = 0.15
+    static let stillSpeed = 0.1
 
     private struct Sample {
         var time: Double
@@ -149,10 +149,14 @@ enum SwingAnalyzer {
         }
 
         // 3. 準備姿勢：從上桿途中往回找，雙手最後一次靜止的位置。影片開頭可能還在走位。
-        let addressIndex = stillIndex(before: iUp0, samples: samples, times: times, scale: scale)
+        // 雙手位置先用中位數濾波，起桿的細小動作才不會被雜訊蓋過
+        let hxs = medianFilter(samples.map(\.hands.x), radius: 2)
+        let hys = medianFilter(samples.map(\.hands.y), radius: 2)
+        let hands = zip(hxs, hys).map { CGPointD(x: $0, y: $1) }
+        let addressIndex = stillIndex(before: iUp0, hands: hands, times: times, scale: scale)
         let restStart = indexAtOrAfter(times, times[addressIndex] - videoSeconds(0.15))
         let addressY = median(Array(y[restStart...addressIndex]))
-        let addressHands = samples[addressIndex].hands
+        let addressHands = hands[addressIndex]
         metrics.phases.address = samples[addressIndex].time
 
         let maxY = y[addressIndex...].max() ?? addressY
@@ -172,13 +176,15 @@ enum SwingAnalyzer {
         let top = plateauCenter(y, iUp..<(iBack ?? n), tolerance: 0.03 * range)
         metrics.phases.top = samples[top].time
 
-        // 起桿：從頂點往回，雙手離開準備位置的那一格
-        let moveThreshold = max(0.02, 0.08 * range)
+        // 起桿：準備之後雙手開始離開準備位置的第一格（連續兩格）。門檻很小，慢慢起桿的前段也算進上桿
+        let moveThreshold = max(0.01, 0.02 * range)
         var takeaway = addressIndex
-        var i = top
-        while i > addressIndex {
-            if distance(samples[i - 1].hands, addressHands) <= moveThreshold { takeaway = i; break }
-            i -= 1
+        if addressIndex < top {
+            for i in (addressIndex + 1)...top {
+                let moved = distance(hands[i], addressHands) > moveThreshold
+                let next = i + 1 > top || distance(hands[i + 1], addressHands) > moveThreshold
+                if moved && next { takeaway = i - 1; break }
+            }
         }
         metrics.phases.takeaway = samples[takeaway].time
 
@@ -274,14 +280,14 @@ enum SwingAnalyzer {
     }
 
     /// 從 from 往回找雙手靜止（約 0.2 秒內幾乎沒動）的最後一格；找不到回傳 0。速度用真實時間計算。
-    private static func stillIndex(before from: Int, samples: [Sample], times: [Double], scale: Double) -> Int {
+    private static func stillIndex(before from: Int, hands: [CGPointD], times: [Double], scale: Double) -> Int {
         let half = 0.1 / scale
         var i = max(0, from)
         while i >= 0 {
             let lo = indexAtOrAfter(times, times[i] - half)
-            let hi = min(samples.count - 1, indexAtOrAfter(times, times[i] + half))
+            let hi = min(hands.count - 1, indexAtOrAfter(times, times[i] + half))
             let dt = (times[hi] - times[lo]) * scale
-            if hi > lo, dt > 0, distance(samples[hi].hands, samples[lo].hands) / dt < stillSpeed { return i }
+            if hi > lo, dt > 0, distance(hands[hi], hands[lo]) / dt < stillSpeed { return i }
             i -= 1
         }
         return 0

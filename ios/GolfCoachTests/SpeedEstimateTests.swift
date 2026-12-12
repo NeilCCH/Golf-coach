@@ -65,7 +65,12 @@ final class SpeedEstimateTests: XCTestCase {
     func testNeedsEnoughCalibration() throws {
         let e = try XCTUnwrap(SpeedEstimator.estimate(for: shot("7 號鐵", hand: 7), videos: Array(calib.prefix(4)), sims: []))
         XCTAssertEqual(e.calibrated, 4)
-        XCTAssertNil(e.clubSpeed)
+        // 還沒校正：一般比例粗估，範圍 ±20%
+        XCTAssertFalse(e.calibratedModel)
+        let c = try XCTUnwrap(e.clubSpeed)
+        XCTAssertEqual(c.value, 5.9 * 7 * SpeedEstimator.lengthFactor("7 號鐵"), accuracy: 1e-6)
+        XCTAssertEqual(c.hi - c.lo, c.value * 0.4, accuracy: 1e-6)
+        XCTAssertNotNil(e.carry)
     }
 
     func testSameCameraAngleAndSkipsItself() throws {
@@ -77,6 +82,7 @@ final class SpeedEstimateTests: XCTestCase {
 
     func testEstimatesAcrossClubs() throws {
         let e = try XCTUnwrap(SpeedEstimator.estimate(for: shot("1 號木", hand: 7), videos: calib, sims: []))
+        XCTAssertTrue(e.calibratedModel)
         let speed = try XCTUnwrap(e.clubSpeed)
         XCTAssertEqual(speed.value, truth(7, "1 號木"), accuracy: 0.5)
         XCTAssertLessThan(speed.lo, speed.value)

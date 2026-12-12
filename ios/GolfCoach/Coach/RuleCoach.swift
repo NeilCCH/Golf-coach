@@ -69,14 +69,14 @@ enum RuleCoach {
 
         if let up = m.headShiftY, up > 0.12 {
             out.append(Finding(priority: 70, headline: "擊球時身體起身、頭部抬高",
-                               evidence: ["準備到擊球，頭部往上移了 \(f2(up)) 個軀幹長。"],
+                               evidence: ["準備到擊球，頭部往上移了約 \(BodyUnits.cm(up)) 公分。"],
                                drill: "打 10 球，想像頭頂被一隻手壓住，擊球後眼睛還看著球原本的位置一拍；先用半揮桿。",
-                               retest: "頭部垂直位移在 ±0.08 個軀幹長以內。"))
+                               retest: "頭部上下移動在 4 公分以內。"))
         } else if let up = m.headShiftY, up < -0.15 {
             out.append(Finding(priority: 55, headline: "下桿時身體下沉",
-                               evidence: ["準備到擊球，頭部往下移了 \(f2(-up)) 個軀幹長。"],
+                               evidence: ["準備到擊球，頭部往下移了約 \(BodyUnits.cm(-up)) 公分。"],
                                drill: "打 10 球，下桿時想像左腳往地面踩、把身體往上撐住，保持準備時的高度。",
-                               retest: "頭部垂直位移在 ±0.08 個軀幹長以內。"))
+                               retest: "頭部上下移動在 4 公分以內。"))
         }
 
         if setup.cameraAngle == .downTheLine {
@@ -88,9 +88,9 @@ enum RuleCoach {
             }
             if let hx = m.headShiftX, abs(hx) > 0.25 {
                 out.append(Finding(priority: 50, headline: "頭部前後移動過大",
-                                   evidence: ["後方機位看，準備到擊球頭部水平移動 \(f2(abs(hx))) 個軀幹長。"],
+                                   evidence: ["後方機位看，準備到擊球頭部水平移動約 \(BodyUnits.cm(abs(hx))) 公分。"],
                                    drill: "打 10 球，準備時在頭部位置對應的地面放一個參考物，揮桿時頭不要越過它。",
-                                   retest: "頭部水平位移在 0.15 個軀幹長以內。"))
+                                   retest: "頭部水平位移在 8 公分以內。"))
             }
         } else {
             // 正面機位：右手球友的目標方向在畫面右方
@@ -98,20 +98,20 @@ enum RuleCoach {
             let head = toTarget(m.headShiftX)
             if let head, head > 0.2 {
                 out.append(Finding(priority: 72, headline: "擊球時頭部往目標衝",
-                                   evidence: ["正面機位看，擊球時頭部往目標方向移動 \(f2(head)) 個軀幹長；擊球時頭最好留在球後方。"],
+                                   evidence: ["正面機位看，擊球時頭部往目標方向移動約 \(BodyUnits.cm(head)) 公分；擊球時頭最好留在球後方。"],
                                    drill: "打 10 球，在頭部前方（目標側）放一根球桿當界線，擊球前頭不能越線；想像骨盆往目標移、頭留在原地。",
-                                   retest: "擊球時頭部往目標方向的位移小於 0.1 個軀幹長。"))
+                                   retest: "擊球時頭部往目標方向的位移小於 5 公分。"))
             } else if let head, head < -0.35 {
                 out.append(Finding(priority: 58, headline: "身體往後倒，重心留在後腳",
-                                   evidence: ["正面機位看，擊球時頭部往後（遠離目標）移動 \(f2(-head)) 個軀幹長。"],
+                                   evidence: ["正面機位看，擊球時頭部往後（遠離目標）移動約 \(BodyUnits.cm(-head)) 公分。"],
                                    drill: "打 10 球，收桿時後腳腳尖點地、重心全部在前腳停 3 秒；做不到就先放慢速度。",
-                                   retest: "頭部往後的位移小於 0.25 個軀幹長。"))
+                                   retest: "頭部往後的位移小於 13 公分。"))
             }
             if let hip = toTarget(m.hipShiftX), hip < -0.05, (head ?? 0) <= 0.2 {
                 out.append(Finding(priority: 52, headline: "下桿骨盆沒有往目標移動",
-                                   evidence: ["正面機位看，擊球時骨盆反而往後移動 \(f2(-hip)) 個軀幹長。"],
+                                   evidence: ["正面機位看，擊球時骨盆反而往後移動約 \(BodyUnits.cm(-hip)) 公分。"],
                                    drill: "打 10 球，下桿第一個動作是前膝往目標方向推、骨盆跟著移，上半身晚一拍才轉。",
-                                   retest: "擊球時骨盆往目標方向移動 0.05 個軀幹長以上。"))
+                                   retest: "擊球時骨盆往目標方向移動 3 公分以上。"))
             }
         }
         return out

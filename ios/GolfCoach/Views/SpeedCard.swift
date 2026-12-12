@@ -14,10 +14,10 @@ struct SpeedCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("桿頭速度與距離估計").font(.headline)
             if let e = estimate {
-                row("下桿手部最高速度", String(format: "%.1f 軀幹長／秒", e.handSpeed))
+                row("下桿手部最高速度", String(format: "約 %.1f 公尺／秒", e.handSpeed * BodyUnits.torsoMeters))
                 if let club = e.clubSpeed, let ball = e.ballSpeed, let carry = e.carry {
                     HStack {
-                        Text("估計桿頭速度").foregroundStyle(.secondary)
+                        Text(e.calibratedModel ? "估計桿頭速度" : "桿頭速度（粗估）").foregroundStyle(.secondary)
                         Spacer()
                         Text("\(r(club.value)) mph").font(.headline.monospacedDigit())
                         Text("（\(r(club.lo))–\(r(club.hi))）").font(.caption).foregroundStyle(.secondary)
@@ -37,7 +37,8 @@ struct SpeedCard: View {
                 if e.clubSpeed != nil {
                     Text(basisText(e))
                         .font(.caption2).foregroundStyle(.secondary)
-                } else {
+                }
+                if !e.calibratedModel {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text("\(e.cameraAngle.label)機位校正進度").font(.caption)
@@ -45,7 +46,7 @@ struct SpeedCard: View {
                             Text("\(e.calibrated) / \(e.needed) 球").font(.caption.monospacedDigit())
                         }
                         ProgressView(value: Double(min(e.calibrated, e.needed)), total: Double(e.needed))
-                        Text("在模擬器打球時同時錄影，把影片對應到模擬器那一球。累積 \(e.needed) 球同機位的配對後，就能只靠影片估計桿頭速度和距離。")
+                        Text("在模擬器打球時同時錄影，輸入那一球的模擬器數據。累積 \(e.needed) 球同機位的配對後，估計會換成你自己的比例，準很多。")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
@@ -108,7 +109,10 @@ struct SpeedCard: View {
         let basis = e.personalBasis == true
             ? "你這支桿 \(e.basisCount) 球模擬器數據"
             : "一般業餘球友的平均（這支桿的模擬器數據不到 3 球）"
-        return "依你 \(e.calibrated) 球\(e.cameraAngle.label)機位的影片＋模擬器配對校正；距離換算用\(basis)。球速、距離還會受擊球點與發射條件影響，請當參考範圍。"
+        let source = e.calibratedModel
+            ? "依你 \(e.calibrated) 球\(e.cameraAngle.label)機位的影片＋模擬器配對校正"
+            : "還沒校正，先用一般球友的手速與桿速比例粗估，誤差約 ±20%"
+        return "\(source)；距離換算用\(basis)。球速、距離還會受擊球點與發射條件影響，請當參考範圍。"
     }
 
     private func actualText(speed: Double, carry: Double?) -> String {
