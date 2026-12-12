@@ -77,11 +77,11 @@ struct SimSessionView: View {
 
             Section {
                 PhotosPicker(selection: $photoItems, maxSelectionCount: 6, matching: .images) {
-                    Label(reading ? "AI 讀取中…" : "選模擬器截圖／照片", systemImage: "photo.on.rectangle")
+                    Label(reading ? (hasAPIKey ? "AI 讀取中…" : "本機辨識中…") : "選模擬器截圖／照片", systemImage: "photo.on.rectangle")
                 }
-                .disabled(reading || !hasAPIKey)
+                .disabled(reading)
                 Button { showCamera = true } label: { Label("拍模擬器螢幕", systemImage: "camera") }
-                    .disabled(reading || !hasAPIKey || !UIImagePickerController.isSourceTypeAvailable(.camera))
+                    .disabled(reading || !UIImagePickerController.isSourceTypeAvailable(.camera))
                 Button { editingShot = SimShot() } label: { Label("手動輸入一球", systemImage: "square.and.pencil") }
                 if reading { ProgressView() }
                 if let readNotes { Text(readNotes).font(.footnote).foregroundStyle(Theme.brand) }
@@ -90,7 +90,7 @@ struct SimSessionView: View {
             } footer: {
                 Text(hasAPIKey
                      ? "拍模擬器結果畫面，AI 會把數字讀出來；一次可選多張。讀完請對照螢幕檢查，方向統一為 L（左）／R（右）。"
-                     : "拍螢幕讀數字需要在「設定」填 Claude API Key（選配）；沒有的話請用手動輸入，方向統一為 L（左）／R（右）。")
+                     : "拍模擬器結果畫面或選截圖，iPhone 本機就能讀出數字，不用 API Key、不用網路。一張圖算一球，讀完請對照螢幕檢查，方向統一為 L（左）／R（右）。")
             }
 
             if !session.shots.isEmpty {
@@ -268,20 +268,19 @@ struct SimSessionView: View {
         .fullScreenCover(isPresented: $showCamera) {
             CameraImagePicker { image in
                 showCamera = false
-                if let image, let jpeg = SimCoach.jpeg(from: image) { Task { await read([jpeg]) } }
+                if let image { Task { await read([image]) } }
             }
             .ignoresSafeArea()
         }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             Task {
-                var jpegs: [Data] = []
+                var images: [UIImage] = []
                 for item in items {
-                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data),
-                       let jpeg = SimCoach.jpeg(from: image) { jpegs.append(jpeg) }
+                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { images.append(image) }
                 }
                 photoItems = []
-                await read(jpegs)
+                await read(images)
             }
         }
         .alert("發生問題", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
@@ -336,11 +335,16 @@ struct SimSessionView: View {
         }
     }
 
-    private func read(_ jpegs: [Data]) async {
-        guard !jpegs.isEmpty else { return }
+    private func read(_ images: [UIImage]) async {
+        guard !images.isEmpty else { return }
         reading = true
         readNotes = nil
         defer { reading = false }
+        guard hasAPIKey else {
+            await readLocally(images)
+            return
+        }
+        let jpegs = images.compactMap { SimCoach.jpeg(from: $0) }
         do {
             let result = try await SimCoach.readPhotos(apiKey: KeychainStore.loadAPIKey(), jpegs: jpegs)
             guard !result.shots.isEmpty else {
@@ -352,6 +356,26 @@ struct SimSessionView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// 沒有 API Key：用 iPhone 內建文字辨識，一張圖一球
+    private func readLocally(_ images: [UIImage]) async {
+        var shots: [SimShot] = []
+        for image in images {
+            if let result = try? await SimOCR.read(image), result.found >= 2 { shots.append(result.shot) }
+        }
+        guard !shots.isEmpty else {
+            errorMessage = "照片中認不出模擬器數字。請正對螢幕、拍清楚一點，或改用手動輸入。"
+            return
+        }
+        if shots.count == 1 {
+            // 只有一張：直接打開編輯畫面，確認後再存
+            readNotes = "已用本機辨識讀出數字，請對照螢幕檢查，沒讀到的欄位可以補上，再按儲存。"
+            editingShot = shots[0]
+            return
+        }
+        update { $0.shots += shots }
+        readNotes = "已用本機辨識讀出 \(shots.count) 球。請點每一球對照螢幕檢查，尤其是左右方向。"
     }
 
     private func askCoach() async {

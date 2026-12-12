@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// 揮桿影片的桿頭速度與距離估計，以及「對應模擬器的這一球」校正入口
@@ -9,6 +10,56 @@ struct SpeedCard: View {
 
     @State private var editing = false
     @State private var manual = false
+    @State private var draft: SimShot?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showCamera = false
+    @State private var reading = false
+    @State private var photoMessage: String?
+
+    private var hasAPIKey: Bool { !KeychainStore.loadAPIKey().isEmpty }
+
+    /// 拍螢幕／選截圖：有 API Key 用 Claude 讀，沒有就用 iPhone 本機文字辨識
+    private var photoButtons: some View {
+        HStack {
+            PhotosPicker(selection: $photoItem, matching: .images) {
+                Label(reading ? "讀取中…" : "選截圖", systemImage: "photo.on.rectangle")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(reading)
+            Button { showCamera = true } label: {
+                Label("拍螢幕", systemImage: "camera").frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(reading || !UIImagePickerController.isSourceTypeAvailable(.camera))
+        }
+    }
+
+    private func readPhoto(_ image: UIImage) async {
+        reading = true
+        photoMessage = hasAPIKey ? "AI 讀取中…" : "本機辨識中…"
+        defer { reading = false }
+        var read: SimShot?
+        if hasAPIKey {
+            if let jpeg = SimCoach.jpeg(from: image),
+               let result = try? await SimCoach.readPhotos(apiKey: KeychainStore.loadAPIKey(), jpegs: [jpeg]) {
+                read = result.shots.first
+            }
+        } else if let result = try? await SimOCR.read(image), result.found >= 2 {
+            read = result.shot
+        }
+        guard let read else {
+            photoMessage = "照片中認不出模擬器數字。請正對螢幕、拍清楚一點，或改用手動輸入。"
+            return
+        }
+        // 照片讀到的數字蓋過舊值，沒讀到的欄位保留原本填的
+        var merged = shot.simLink?.asShot ?? SimShot()
+        for (k, v) in read.values { merged[k] = v }
+        if let t = read.shotType { merged.shotType = t }
+        photoMessage = "已從照片讀出數字，請對照螢幕檢查，尤其是左右方向；沒讀到的欄位可以補上。"
+        draft = merged
+        manual = true
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -62,6 +113,7 @@ struct SpeedCard: View {
             Divider()
             if let link = shot.simLink {
                 SimLinkData(link: link)
+                photoButtons
                 HStack {
                     Button("編輯數據") { manual = true }.buttonStyle(.bordered)
                     if !sessions.isEmpty { Button("改選場次") { editing = true }.buttonStyle(.bordered) }
@@ -69,6 +121,7 @@ struct SpeedCard: View {
                 }
                 .font(.subheadline)
             } else {
+                photoButtons
                 if !sessions.isEmpty {
                     Button {
                         editing = true
@@ -81,26 +134,46 @@ struct SpeedCard: View {
                 Button {
                     manual = true
                 } label: {
-                    Label("輸入這一球的模擬器數據", systemImage: "square.and.pencil")
+                    Label("手動輸入數字", systemImage: "square.and.pencil")
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
-                Text("補上模擬器數據後，會顯示在這裡、加入桿速校正，並一起給 AI 教練參考。")
+                Text("拍模擬器這一球的結果畫面（或選截圖），會自動讀出數字\(hasAPIKey ? "" : "，不用 API Key、不用網路")。補上模擬器數據後，會顯示在這裡、加入桿速校正，並一起給 AI 教練參考。")
                     .font(.caption2).foregroundStyle(.secondary)
+            }
+            if let photoMessage {
+                Text(photoMessage).font(.footnote).foregroundStyle(Theme.brand)
             }
         }
         .padding()
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                    await readPhoto(image)
+                }
+                photoItem = nil
+            }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraImagePicker { image in
+                showCamera = false
+                if let image { Task { await readPhoto(image) } }
+            }
+            .ignoresSafeArea()
+        }
         .sheet(isPresented: $editing) {
             SimLinkSheet(club: shot.setup.club, sessions: sessions, current: shot.simLink) { link in
                 onLink(link)
                 editing = false
             }
         }
-        .sheet(isPresented: $manual) {
-            SimShotEditor(shot: shot.simLink?.asShot ?? SimShot(), isNew: shot.simLink == nil) { saved in
+        .sheet(isPresented: $manual, onDismiss: { draft = nil }) {
+            SimShotEditor(shot: draft ?? shot.simLink?.asShot ?? SimShot(), isNew: shot.simLink == nil) { saved in
                 onLink(SimLink(values: saved.values, shotType: saved.shotType))
                 manual = false
+                photoMessage = nil
             }
         }
     }
