@@ -291,9 +291,17 @@ struct SimSessionView: View {
         }
     }
 
+    private func tempoTitle(_ v: ShotRecord, _ t: TempoCorrection.Effective) -> String {
+        let tag = t.source == .device ? "（設備）" : t.source == .corrected ? "（已校正）" : ""
+        return "\(v.setup.club)・\(v.createdAt.formatted(.dateTime.month().day()))・" + String(format: "%.2f / %.2f 秒", t.backswing, t.downswing) + tag
+    }
+
     @ViewBuilder
     private func tempoSection(_ session: SimSession) -> some View {
-        let tempoVideos = shotStore.shots.filter { ($0.metrics?.backswingSeconds ?? 0) > 0 && ($0.metrics?.downswingSeconds ?? 0) > 0 }
+        // 影片的節奏優先用自填設備數據，其次是依設備校正後的影片數字
+        let tempoVideos: [(shot: ShotRecord, tempo: TempoCorrection.Effective)] = shotStore.shots.compactMap { v in
+            TempoCorrection.effective(v, videos: shotStore.shots).map { (v, $0) }
+        }
         Section {
             LabeledContent("上桿（秒）") {
                 TextField("0.90", value: Binding(
@@ -314,9 +322,9 @@ struct SimSessionView: View {
             }
             if !tempoVideos.isEmpty {
                 Menu {
-                    ForEach(tempoVideos) { v in
-                        Button("\(v.setup.club)・\(v.createdAt.formatted(.dateTime.month().day()))・\(String(format: "%.2f / %.2f 秒", v.metrics!.backswingSeconds!, v.metrics!.downswingSeconds!))") {
-                            update { $0.tempo = Tempo(backswing: v.metrics!.backswingSeconds!, downswing: v.metrics!.downswingSeconds!, fromVideo: true) }
+                    ForEach(tempoVideos, id: \.shot.id) { item in
+                        Button(tempoTitle(item.shot, item.tempo)) {
+                            update { $0.tempo = Tempo(backswing: item.tempo.backswing, downswing: item.tempo.downswing, fromVideo: true) }
                         }
                     }
                 } label: {

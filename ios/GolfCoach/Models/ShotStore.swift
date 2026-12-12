@@ -92,9 +92,10 @@ final class ShotStore: ObservableObject {
         update(updated)
     }
 
+    /// - Parameter metricsOverride: 給教練的數據（例如節奏換成自填設備數據）；沒給就用分析結果
     func askCoach(_ shotID: UUID, sendFrames: Bool, equipment: BagClub? = nil,
-                  background: PlayerBackground? = nil) async throws {
-        guard let shot = shot(id: shotID), let metrics = shot.metrics else { return }
+                  background: PlayerBackground? = nil, metricsOverride: SwingMetrics? = nil) async throws {
+        guard let shot = shot(id: shotID), let metrics = metricsOverride ?? shot.metrics else { return }
         coaching.insert(shotID)
         defer { coaching.remove(shotID) }
 

@@ -75,7 +75,16 @@ struct ShotDetailView: View {
                               systemImage: "arrow.clockwise")
                             .font(.footnote).foregroundStyle(Theme.amber)
                     }
-                    MetricsCard(metrics: metrics) { time in seek(to: time) }
+                    let tempo = TempoCorrection.effective(shot, videos: store.shots)
+                    MetricsCard(metrics: metrics, tempo: tempo) { time in seek(to: time) }
+
+                    if metrics.hasSwing {
+                        DeviceTempoCard(shot: shot, videos: store.shots) { t in
+                            var updated = shot
+                            updated.deviceTempo = t
+                            store.update(updated)
+                        }
+                    }
 
                     if metrics.hasSwing {
                         SpeedCard(shot: shot,
@@ -87,7 +96,7 @@ struct ShotDetailView: View {
                         }
                     }
 
-                    coachSection(shot, metrics: metrics)
+                    coachSection(shot, metrics: TempoCorrection.coachMetrics(metrics, tempo))
                 }
             }
             .padding()
@@ -184,12 +193,19 @@ struct ShotDetailView: View {
         }
     }
 
+    /// 球友背景，前面加上節奏數據的來源
+    private func background(for shot: ShotRecord) -> PlayerBackground {
+        var b = PlayerBackground.current(profile: profileStore.profile, sims: sims.sessions, videos: store.shots)
+        b.profile = TempoCorrection.sourceLines(TempoCorrection.effective(shot, videos: store.shots)) + b.profile
+        return b
+    }
+
     private var hasAPIKey: Bool { !KeychainStore.loadAPIKey().isEmpty }
 
     private func shareText(_ shot: ShotRecord, metrics: SwingMetrics, frameCount: Int) -> String {
         SharePrompt.text(setup: shot.setup, metrics: metrics, playbackSpeed: shot.playbackSpeed, frameCount: frameCount,
                          equipment: bag.club(for: shot.setup.club),
-                         background: PlayerBackground.current(profile: profileStore.profile, sims: sims.sessions, videos: store.shots),
+                         background: background(for: shot),
                          simLink: shot.simLink)
     }
 
@@ -220,8 +236,11 @@ struct ShotDetailView: View {
 
     private func runCoach() async {
         do {
-            try await store.askCoach(shotID, sendFrames: sendFrames, equipment: store.shot(id: shotID).flatMap { bag.club(for: $0.setup.club) },
-                                     background: PlayerBackground.current(profile: profileStore.profile, sims: sims.sessions, videos: store.shots))
+            guard let shot = store.shot(id: shotID), let metrics = shot.metrics else { return }
+            let tempo = TempoCorrection.effective(shot, videos: store.shots)
+            try await store.askCoach(shotID, sendFrames: sendFrames, equipment: bag.club(for: shot.setup.club),
+                                     background: background(for: shot),
+                                     metricsOverride: TempoCorrection.coachMetrics(metrics, tempo))
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -269,6 +288,7 @@ struct PlaybackControls: View {
 
 struct MetricsCard: View {
     let metrics: SwingMetrics
+    var tempo: TempoCorrection.Effective? = nil
     let onSeek: (Double) -> Void
 
     var body: some View {
@@ -282,9 +302,17 @@ struct MetricsCard: View {
             }
 
             Divider()
-            row("上桿時間", metrics.backswingSeconds.map { String(format: "%.2f 秒", $0) })
-            row("下桿時間", metrics.downswingSeconds.map { String(format: "%.2f 秒", $0) })
-            row("節奏比", metrics.tempoRatio.map { String(format: "%.1f : 1", $0) })
+            row("上桿時間", (tempo?.backswing ?? metrics.backswingSeconds).map { String(format: "%.2f 秒", $0) })
+            row("下桿時間", (tempo?.downswing ?? metrics.downswingSeconds).map { String(format: "%.2f 秒", $0) })
+            row("節奏比", (tempo?.ratio ?? metrics.tempoRatio).map { String(format: "%.1f : 1", $0) })
+            if let tempo, tempo.source != .video {
+                HStack {
+                    Text(tempo.source == .device ? "節奏來源：自填設備數據" : "已依 \(tempo.pairs) 球設備數據校正")
+                    Spacer()
+                    Text(videoTempoText)
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
             row("軀幹角度（準備→擊球）", tilt)
             row("頭部位移（準備→擊球）", metrics.headShiftX.map { "約 " + BodyUnits.shiftText(x: $0, y: metrics.headShiftY) })
             row("有效偵測畫格", "\(Int(metrics.validFrameRatio * 100))%")
@@ -303,6 +331,12 @@ struct MetricsCard: View {
         }
         .padding()
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var videoTempoText: String {
+        let b = metrics.backswingSeconds.map { String(format: "%.2f", $0) } ?? "—"
+        let d = metrics.downswingSeconds.map { String(format: "%.2f", $0) } ?? "—"
+        return "影片量到 \(b) / \(d) 秒"
     }
 
     private var tilt: String? {

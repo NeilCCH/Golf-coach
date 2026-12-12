@@ -98,6 +98,13 @@ struct SimLink: Codable, Equatable {
     }
 }
 
+/// 自填設備數據：其他設備量到的上桿／下桿秒數
+struct DeviceTempo: Codable, Equatable {
+    var backswing: Double
+    var downswing: Double
+    var isValid: Bool { backswing > 0 && downswing > 0 }
+}
+
 struct ShotRecord: Codable, Identifiable, Equatable {
     var id = UUID()
     var createdAt = Date()
@@ -109,6 +116,8 @@ struct ShotRecord: Codable, Identifiable, Equatable {
     var metrics: SwingMetrics?
     /// 這支影片對應的模擬器實測數據，用來校正桿頭速度估計
     var simLink: SimLink?
+    /// 自填設備數據：手錶或感測器量到的節奏（真實秒數）
+    var deviceTempo: DeviceTempo?
     var coach: CoachFeedback?
     var coachedAt: Date?
 }
