@@ -64,6 +64,18 @@ struct SwingMetrics: Codable, Equatable {
 
 enum SwingAnalyzer {
     static let minConfidence = 0.3
+    /// 手腕高於這個高度（畫面上緣附近）時，即使可信度低也保留
+    static let topEdge = 0.97
+    /// 出框手腕的高度上限
+    static let maxHandY = 1.15
+    /// 手在這個高度以上突然偵測不到，視為舉出畫面上緣
+    static let lostAtTop = 0.9
+    /// 準備到擊球的位移超過這個軀幹長度倍數，視為偵測錯誤
+    static let maxShift = 1.0
+    /// 軀幹角度超過這個值（幾乎躺平），視為偵測錯誤
+    static let maxTilt = 70.0
+    /// 每秒移動少於畫面高度的這個比例，視為靜止
+    static let stillSpeed = 0.15
 
     private struct Sample {
         var time: Double
@@ -75,108 +87,181 @@ enum SwingAnalyzer {
     static func analyze(_ sequence: PoseSequence, timeScale: Double = 1) -> SwingMetrics {
         var metrics = SwingMetrics()
         let ar = sequence.aspectRatio > 0 ? sequence.aspectRatio : 1
+        let scale = timeScale > 0 ? timeScale : 1
         metrics.analyzedFrameCount = sequence.frames.count
 
-        // 1. 取出雙手位置（兩腕平均）
+        // 1. 雙手位置（兩腕平均）。手舉出畫面上緣時偵測會變差，但「在高處」這件事是對的：
+        //    保留並壓在上限內，否則上桿頂點會被當成缺資料，階段判斷整個錯位。
         var samples: [Sample] = []
         for frame in sequence.frames {
             let wrists = [frame.joints[.leftWrist], frame.joints[.rightWrist]]
                 .compactMap { $0 }
-                .filter { $0.confidence >= minConfidence }
-            guard !wrists.isEmpty else { continue }
+                .filter { $0.confidence >= minConfidence || $0.y >= topEdge }
+            if wrists.isEmpty {
+                if let last = samples.last, last.hands.y >= lostAtTop {
+                    samples.append(Sample(time: frame.time,
+                                          hands: CGPointD(x: last.hands.x, y: max(last.hands.y, topEdge)),
+                                          frame: frame))
+                }
+                continue
+            }
             let x = wrists.map(\.x).reduce(0, +) / Double(wrists.count)
-            let y = wrists.map(\.y).reduce(0, +) / Double(wrists.count)
+            let y = min(maxHandY, wrists.map(\.y).reduce(0, +) / Double(wrists.count))
             samples.append(Sample(time: frame.time, hands: CGPointD(x: x * ar, y: y), frame: frame))
         }
 
-        metrics.validFrameRatio = sequence.frames.isEmpty ? 0 : Double(samples.count) / Double(sequence.frames.count)
         if sequence.frames.isEmpty {
             metrics.issues.append("影片中沒有可分析的畫格。")
             return metrics
         }
+        metrics.validFrameRatio = Double(samples.count) / Double(sequence.frames.count)
         if metrics.validFrameRatio < 0.6 {
-            metrics.issues.append("人體偵測不穩定（有效畫格 \(Int(metrics.validFrameRatio * 100))%）。請讓全身與球桿入鏡、光線充足、手機固定後重拍。")
+            metrics.issues.append("人體偵測不穩定（有效畫格 \(Int((metrics.validFrameRatio * 100).rounded()))%）。請讓全身與球桿入鏡、光線充足、手機固定後重拍。")
         }
         guard samples.count >= 10 else {
             metrics.issues.append("可辨識的畫格太少，無法判斷揮桿階段。")
             return metrics
         }
 
-        // 2. 平滑手部高度
-        let rawY = samples.map(\.hands.y)
-        let y = movingAverage(rawY, radius: 1)
+        // 2. 平滑手部高度：先用中位數濾掉單格誤判，再做移動平均
+        let y = movingAverage(medianFilter(samples.map(\.hands.y), radius: 2), radius: 1)
         let n = y.count
+        let times = samples.map(\.time)
+        func videoSeconds(_ real: Double) -> Double { real / scale }
+        let noSwing = "未偵測到明顯的上桿動作。請確認影片包含完整揮桿，且手部沒有被身體或球桿遮住。"
 
-        let head = min(5, n)
-        let addressY = median(Array(y[0..<head]))
-        let addressHands = average(samples[0..<head].map(\.hands))
-        metrics.phases.address = samples[0].time
-
-        guard let maxY = y.max() else { return metrics }
-        let range = maxY - addressY
-        guard range >= 0.08 else {
-            metrics.issues.append("未偵測到明顯的上桿動作。請確認影片包含完整揮桿，且手部沒有被身體或球桿遮住。")
+        // 先用整段低點當暫時基準，找出主要那一次揮桿（避開開頭走位、試揮）
+        let baseline = percentile(y, 0.1)
+        let maxY0 = y.max() ?? baseline
+        guard maxY0 - baseline >= 0.08,
+              let iUp0 = y.firstIndex(where: { $0 > baseline + 0.6 * (maxY0 - baseline) }) else {
+            metrics.issues.append(noSwing)
             return metrics
         }
 
-        // 3. 找上桿頂點、擊球、收桿：手的高度 低 → 高 → 低 → 高
+        // 3. 準備姿勢：從上桿途中往回找，雙手最後一次靜止的位置。影片開頭可能還在走位。
+        let addressIndex = stillIndex(before: iUp0, samples: samples, times: times, scale: scale)
+        let restStart = indexAtOrAfter(times, times[addressIndex] - videoSeconds(0.15))
+        let addressY = median(Array(y[restStart...addressIndex]))
+        let addressHands = samples[addressIndex].hands
+        metrics.phases.address = samples[addressIndex].time
+
+        let maxY = y[addressIndex...].max() ?? addressY
+        let range = maxY - addressY
+        guard range >= 0.08 else {
+            metrics.issues.append(noSwing)
+            return metrics
+        }
+
+        // 4. 擊球：上桿後雙手第一次回到準備高度附近（連續兩格）
         let high = addressY + 0.6 * range
-        guard let iUp = y.firstIndex(where: { $0 > high }) else { return metrics }
-        let iDown = (iUp..<n).first(where: { y[$0] < high }) ?? n
-        let top = argmax(y, iUp..<iDown)
+        let low = addressY + 0.2 * range
+        guard let iUp = (addressIndex..<n).first(where: { y[$0] > high }) else { return metrics }
+        let iBack = ((iUp + 1)..<max(iUp + 1, n)).first(where: { i in y[i] <= low && (i + 1 >= n || y[i + 1] <= low) })
+
+        // 上桿頂點：頂點附近常是一段高原（手出框時更明顯），取高原中間
+        let top = plateauCenter(y, iUp..<(iBack ?? n), tolerance: 0.03 * range)
         metrics.phases.top = samples[top].time
 
-        // 啟動上桿：手離開準備位置超過門檻
+        // 起桿：從頂點往回，雙手離開準備位置的那一格
         let moveThreshold = max(0.02, 0.08 * range)
-        let takeaway = (0..<top).first(where: { distance(samples[$0].hands, addressHands) > moveThreshold }) ?? 0
+        var takeaway = addressIndex
+        var i = top
+        while i > addressIndex {
+            if distance(samples[i - 1].hands, addressHands) <= moveThreshold { takeaway = i; break }
+            i -= 1
+        }
         metrics.phases.takeaway = samples[takeaway].time
 
-        if iDown < n {
-            let iRise = (iDown..<n).first(where: { y[$0] > high }) ?? n
-            let impact = argmin(y, iDown..<iRise)
+        if let iBack {
+            let windowEnd = indexAtOrAfter(times, times[iBack] + videoSeconds(0.12))
+            let impact = argmin(y, iBack..<max(iBack + 1, min(n, windowEnd + 1)))
             metrics.phases.impact = samples[impact].time
-            if iRise < n {
-                let finish = argmax(y, iRise..<n)
-                metrics.phases.finish = samples[finish].time
+            let finishEnd = indexAtOrAfter(times, times[impact] + videoSeconds(1.5))
+            if finishEnd > impact + 1 {
+                metrics.phases.finish = samples[argmax(y, (impact + 1)..<min(n, finishEnd + 1))].time
             }
 
-            let back = (samples[top].time - samples[takeaway].time) * timeScale
-            let down = (samples[impact].time - samples[top].time) * timeScale
-            if back > 0 { metrics.backswingSeconds = back }
-            if down > 0 { metrics.downswingSeconds = down }
-            if back > 0, down > 0 { metrics.tempoRatio = back / down }
+            let back = (samples[top].time - samples[takeaway].time) * scale
+            let down = (samples[impact].time - samples[top].time) * scale
+            let plausible = back > 0.3 && back < 3 && down > 0.1 && down < 0.8 && down < back
+            if plausible {
+                metrics.backswingSeconds = back
+                metrics.downswingSeconds = down
+                metrics.tempoRatio = back / down
+            } else if back > 0, down > 0 {
+                let ratio = back / down
+                metrics.issues.append(ratio >= 2 && ratio <= 4.5 && down >= 0.6
+                    ? "算出的揮桿秒數比一般慢很多。如果這是慢動作影片，請在「影片速度」選擇放慢的倍數後重新分析。"
+                    : "這支影片的上桿頂點或擊球時間點判斷不可靠，節奏秒數先不顯示。常見原因是上桿時手出框或被身體擋住，請讓全身與手部完整入鏡後重拍。")
+            }
 
-            // 4. 頭部與骨盆位移（準備 → 擊球）
-            let addressFrame = samples[0].frame
+            // 5. 頭部與骨盆位移（準備 → 擊球）
+            let addressFrame = samples[addressIndex].frame
             let impactFrame = samples[impact].frame
             if let torso = torsoVector(addressFrame, ar: ar) {
                 let length = (torso.x * torso.x + torso.y * torso.y).squareRoot()
                 if length > 0.01 {
-                    if let a = headPoint(addressFrame, ar: ar), let b = headPoint(impactFrame, ar: ar) {
+                    if let a = headPoint(addressFrame, ar: ar), let b = headPoint(impactFrame, ar: ar),
+                       distance(a, b) / length <= maxShift {
                         metrics.headShiftX = (b.x - a.x) / length
                         metrics.headShiftY = (b.y - a.y) / length
                     }
-                    if let a = point(addressFrame, .root, ar: ar), let b = point(impactFrame, .root, ar: ar) {
+                    if let a = point(addressFrame, .root, ar: ar), let b = point(impactFrame, .root, ar: ar),
+                       distance(a, b) / length <= maxShift {
                         metrics.hipShiftX = (b.x - a.x) / length
                         metrics.hipShiftY = (b.y - a.y) / length
                     }
                 }
             }
-            metrics.torsoTiltImpact = torsoTilt(impactFrame, ar: ar)
+            metrics.torsoTiltImpact = plausibleTilt(torsoTilt(impactFrame, ar: ar))
         } else {
             metrics.issues.append("上桿頂點之後影片就結束了，找不到擊球畫格。請錄到收桿為止。")
         }
 
-        metrics.torsoTiltAddress = torsoTilt(samples[0].frame, ar: ar)
-        metrics.torsoTiltTop = torsoTilt(samples[top].frame, ar: ar)
+        metrics.torsoTiltAddress = plausibleTilt(torsoTilt(samples[addressIndex].frame, ar: ar))
+        metrics.torsoTiltTop = plausibleTilt(torsoTilt(samples[top].frame, ar: ar))
 
-        // 5. 出框檢查
-        let topFrame = samples[top].frame
-        let topWrists = [topFrame.joints[.leftWrist], topFrame.joints[.rightWrist]].compactMap { $0 }
-        if topWrists.contains(where: { $0.x < 0.03 || $0.x > 0.97 || $0.y > 0.97 }) {
-            metrics.issues.append("上桿頂點時手部接近畫面邊緣，可能出框。請把手機拉遠一點。")
+        // 6. 出框檢查
+        let topWrists = [samples[top].frame.joints[.leftWrist], samples[top].frame.joints[.rightWrist]].compactMap { $0 }
+        let nearEdge = topWrists.contains(where: { $0.x < 0.03 || $0.x > 0.97 || $0.y > topEdge })
+        if samples[top].hands.y >= topEdge || nearEdge {
+            metrics.issues.append("上桿頂點時手部接近或超出畫面邊緣。請把手機拉遠一點，讓舉高的手也在畫面內。")
         }
         return metrics
+    }
+
+    private static func plausibleTilt(_ deg: Double?) -> Double? {
+        guard let deg, deg <= maxTilt else { return nil }
+        return deg
+    }
+
+    /// 從 from 往回找雙手靜止（約 0.2 秒內幾乎沒動）的最後一格；找不到回傳 0。速度用真實時間計算。
+    private static func stillIndex(before from: Int, samples: [Sample], times: [Double], scale: Double) -> Int {
+        let half = 0.1 / scale
+        var i = max(0, from)
+        while i >= 0 {
+            let lo = indexAtOrAfter(times, times[i] - half)
+            let hi = min(samples.count - 1, indexAtOrAfter(times, times[i] + half))
+            let dt = (times[hi] - times[lo]) * scale
+            if hi > lo, dt > 0, distance(samples[hi].hands, samples[lo].hands) / dt < stillSpeed { return i }
+            i -= 1
+        }
+        return 0
+    }
+
+    /// 第一個時間 ≥ t 的索引；都比 t 小就回傳最後一格
+    private static func indexAtOrAfter(_ times: [Double], _ t: Double) -> Int {
+        times.firstIndex(where: { $0 >= t }) ?? (times.count - 1)
+    }
+
+    /// 範圍內最高點所在高原（與最高點相差 tolerance 內的連續區段）的中間
+    private static func plateauCenter(_ v: [Double], _ r: Range<Int>, tolerance: Double) -> Int {
+        let peak = argmax(v, r)
+        var a = peak, b = peak
+        while a - 1 >= r.lowerBound, v[a - 1] >= v[peak] - tolerance { a -= 1 }
+        while b + 1 < r.upperBound, v[b + 1] >= v[peak] - tolerance { b += 1 }
+        return Int((Double(a + b) / 2).rounded())
     }
 
     // MARK: 幾何
@@ -217,9 +302,17 @@ enum SwingAnalyzer {
         return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
     }
 
-    private static func average(_ points: [CGPointD]) -> CGPointD {
-        let c = Double(max(points.count, 1))
-        return CGPointD(x: points.map(\.x).reduce(0, +) / c, y: points.map(\.y).reduce(0, +) / c)
+    static func medianFilter(_ values: [Double], radius: Int) -> [Double] {
+        guard radius > 0, values.count > 2 else { return values }
+        return values.indices.map { i in
+            median(Array(values[max(0, i - radius)...min(values.count - 1, i + radius)]))
+        }
+    }
+
+    private static func percentile(_ values: [Double], _ p: Double) -> Double {
+        let s = values.sorted()
+        guard !s.isEmpty else { return 0 }
+        return s[min(s.count - 1, max(0, Int(p * Double(s.count - 1))))]
     }
 
     private static func distance(_ a: CGPointD, _ b: CGPointD) -> Double {

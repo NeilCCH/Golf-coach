@@ -3,7 +3,7 @@ import XCTest
 
 final class SwingAnalyzerTests: XCTestCase {
     /// 產生一段合成揮桿：準備 → 0.5s 起桿 → 1.4s 頂點 → 1.7s 擊球 → 2.3s 收桿
-    private func syntheticSwing(fps: Double = 60, torsoTiltDegrees: Double = 35, dropWristEvery: Int = 0) -> PoseSequence {
+    private func syntheticSwing(fps: Double = 60, torsoTiltDegrees: Double = 35, dropWristEvery: Int = 0, stretch: Double = 1) -> PoseSequence {
         var frames: [PoseFrame] = []
         let end = 2.8
         var i = 0
@@ -26,7 +26,7 @@ final class SwingAnalyzerTests: XCTestCase {
                 joints[.leftWrist] = JointPoint(x: 0.52, y: handY, confidence: 0.8)
                 joints[.rightWrist] = JointPoint(x: 0.54, y: handY, confidence: 0.8)
             }
-            frames.append(PoseFrame(time: t, joints: joints))
+            frames.append(PoseFrame(time: t * stretch, joints: joints))
             i += 1
             t = Double(i) / fps
         }
@@ -48,11 +48,12 @@ final class SwingAnalyzerTests: XCTestCase {
 
     func testTimeScaleConvertsSlowMotionVideo() throws {
         let real = SwingAnalyzer.analyze(syntheticSwing())
-        let slowed = SwingAnalyzer.analyze(syntheticSwing(), timeScale: 0.125)
-        XCTAssertEqual(try XCTUnwrap(slowed.downswingSeconds), try XCTUnwrap(real.downswingSeconds) * 0.125, accuracy: 0.001)
-        XCTAssertEqual(try XCTUnwrap(slowed.tempoRatio), try XCTUnwrap(real.tempoRatio), accuracy: 0.001)
+        // 同一支揮桿用 8 倍慢動作錄：影片時間拉長 8 倍
+        let slowed = SwingAnalyzer.analyze(syntheticSwing(stretch: 8), timeScale: 0.125)
+        XCTAssertEqual(try XCTUnwrap(slowed.downswingSeconds), try XCTUnwrap(real.downswingSeconds), accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(slowed.tempoRatio), try XCTUnwrap(real.tempoRatio), accuracy: 0.1)
         // 階段時間保留影片時間，方便跳到畫格
-        XCTAssertEqual(slowed.phases.top, real.phases.top)
+        XCTAssertEqual(try XCTUnwrap(slowed.phases.top), try XCTUnwrap(real.phases.top) * 8, accuracy: 0.1)
     }
 
     func testTorsoTilt() throws {
@@ -83,6 +84,95 @@ final class SwingAnalyzerTests: XCTestCase {
         let m = SwingAnalyzer.analyze(PoseSequence(frames: [], aspectRatio: 1))
         XCTAssertFalse(m.hasSwing)
         XCTAssertEqual(m.validFrameRatio, 0)
+    }
+
+    private func withHands(_ base: [JointName: JointPoint], x: Double, y: Double, confidence: Double = 0.8) -> [JointName: JointPoint] {
+        var j = base
+        j[.leftWrist] = JointPoint(x: x, y: y, confidence: confidence)
+        j[.rightWrist] = JointPoint(x: x + 0.02, y: y, confidence: confidence)
+        return j
+    }
+
+    func testIgnoresWalkingIntoShotBeforeAddress() throws {
+        let swing = syntheticSwing()
+        let base = swing.frames[0].joints
+        var frames: [PoseFrame] = (0..<90).map { i in
+            let t = Double(i) / 60
+            return PoseFrame(time: t, joints: withHands(base, x: 0.3 + t * 0.1, y: 0.45 + 0.12 * sin(t * 6)))
+        }
+        frames += swing.frames.map { PoseFrame(time: $0.time + 1.5, joints: $0.joints) }
+        let m = SwingAnalyzer.analyze(PoseSequence(frames: frames, aspectRatio: 1))
+        XCTAssertEqual(try XCTUnwrap(m.phases.top), 2.9, accuracy: 0.1)
+        XCTAssertEqual(try XCTUnwrap(m.phases.impact), 3.2, accuracy: 0.05)
+        XCTAssertGreaterThan(try XCTUnwrap(m.backswingSeconds), try XCTUnwrap(m.downswingSeconds))
+    }
+
+    func testHandsAboveFrameTopCountAsHigh() throws {
+        var seq = syntheticSwing()
+        for k in seq.frames.indices {
+            let w = seq.frames[k].joints[.leftWrist]!
+            if w.y > 0.7 {
+                seq.frames[k].joints = withHands(seq.frames[k].joints, x: w.x, y: 0.97 + (w.y - 0.7) * 1.5, confidence: 0.05)
+            }
+        }
+        let m = SwingAnalyzer.analyze(seq)
+        XCTAssertEqual(try XCTUnwrap(m.phases.top), 1.4, accuracy: 0.1)
+        XCTAssertEqual(try XCTUnwrap(m.phases.impact), 1.7, accuracy: 0.05)
+        XCTAssertEqual(try XCTUnwrap(m.downswingSeconds), 0.3, accuracy: 0.08)
+        XCTAssertTrue(m.issues.contains { $0.contains("畫面邊緣") })
+    }
+
+    func testWristsVanishingAtTopEdgeStayHigh() throws {
+        // Vision 對出框的關節不回傳：把 0.75 當畫面上緣，超過的手腕直接拿掉
+        var seq = syntheticSwing()
+        for k in seq.frames.indices {
+            for name in [JointName.leftWrist, .rightWrist] {
+                guard let w = seq.frames[k].joints[name] else { continue }
+                if w.y > 0.75 {
+                    seq.frames[k].joints[name] = nil
+                } else {
+                    seq.frames[k].joints[name] = JointPoint(x: w.x, y: w.y * 0.95 / 0.75, confidence: w.confidence)
+                }
+            }
+        }
+        let m = SwingAnalyzer.analyze(seq)
+        XCTAssertEqual(try XCTUnwrap(m.phases.top), 1.4, accuracy: 0.12)
+        XCTAssertEqual(try XCTUnwrap(m.phases.impact), 1.7, accuracy: 0.05)
+        XCTAssertGreaterThan(try XCTUnwrap(m.backswingSeconds), try XCTUnwrap(m.downswingSeconds))
+    }
+
+    func testSingleGlitchFrames() throws {
+        var seq = syntheticSwing()
+        for (t, y) in [(1.0, 0.05), (1.55, 0.95)] {
+            let k = try XCTUnwrap(seq.frames.firstIndex { abs($0.time - t) < 1e-6 })
+            seq.frames[k].joints = withHands(seq.frames[k].joints, x: 0.52, y: y)
+        }
+        let m = SwingAnalyzer.analyze(seq)
+        XCTAssertEqual(try XCTUnwrap(m.phases.top), 1.4, accuracy: 0.05)
+        XCTAssertEqual(try XCTUnwrap(m.phases.impact), 1.7, accuracy: 0.05)
+    }
+
+    func testReversedTempoIsNotReported() {
+        let base = syntheticSwing().frames[0].joints
+        var frames: [PoseFrame] = []
+        var i = 0
+        while Double(i) / 60 <= 4 {
+            let t = Double(i) / 60
+            let y: Double
+            switch t {
+            case ..<0.5: y = 0.3
+            case ..<0.8: y = 0.3 + 0.5 * (t - 0.5) / 0.3
+            case ..<2.3: y = 0.8 - 0.5 * (t - 0.8) / 1.5
+            case ..<3.0: y = 0.3 + 0.5 * (t - 2.3) / 0.7
+            default: y = 0.8
+            }
+            frames.append(PoseFrame(time: t, joints: withHands(base, x: 0.52, y: y)))
+            i += 1
+        }
+        let m = SwingAnalyzer.analyze(PoseSequence(frames: frames, aspectRatio: 1))
+        XCTAssertNil(m.tempoRatio)
+        XCTAssertNil(m.backswingSeconds)
+        XCTAssertTrue(m.issues.contains { $0.contains("不可靠") })
     }
 
     func testRecordingThatStopsAtTop() {

@@ -6,7 +6,7 @@ import { buildContext } from "../src/coach/prompt";
 import { defaultSetup, hasSwing, type JointName, type JointPoint, type PoseFrame, type PoseSequence } from "../src/types";
 
 /** 合成揮桿：準備 → 0.5s 起桿 → 1.4s 頂點 → 1.7s 擊球 → 2.3s 收桿 */
-function syntheticSwing({ fps = 60, tiltDeg = 35, dropWristEvery = 0 } = {}): PoseSequence {
+function syntheticSwing({ fps = 60, tiltDeg = 35, dropWristEvery = 0, stretch = 1 } = {}): PoseSequence {
   const frames: PoseFrame[] = [];
   const tilt = (tiltDeg * Math.PI) / 180;
   for (let i = 0; i / fps <= 2.8; i++) {
@@ -20,7 +20,7 @@ function syntheticSwing({ fps = 60, tiltDeg = 35, dropWristEvery = 0 } = {}): Po
       joints.leftWrist = { x: 0.52, y: handY, confidence: 0.8 };
       joints.rightWrist = { x: 0.54, y: handY, confidence: 0.8 };
     }
-    frames.push({ time: t, joints });
+    frames.push({ time: t * stretch, joints });
   }
   return { frames, aspectRatio: 1 };
 }
@@ -40,10 +40,11 @@ describe("analyzeSwing", () => {
 
   it("converts slowed-down video to real seconds but keeps video times for phases", () => {
     const real = analyzeSwing(syntheticSwing());
-    const slowed = analyzeSwing(syntheticSwing(), 0.125);
-    expect(slowed.downswingSeconds!).toBeCloseTo(real.downswingSeconds! * 0.125, 6);
-    expect(slowed.tempoRatio!).toBeCloseTo(real.tempoRatio!, 6);
-    expect(slowed.phases.top).toBe(real.phases.top);
+    // 同一支揮桿用 8 倍慢動作錄：影片時間拉長 8 倍
+    const slowed = analyzeSwing(syntheticSwing({ stretch: 8 }), 0.125);
+    expect(slowed.downswingSeconds!).toBeCloseTo(real.downswingSeconds!, 2);
+    expect(slowed.tempoRatio!).toBeCloseTo(real.tempoRatio!, 1);
+    expect(slowed.phases.top!).toBeCloseTo(real.phases.top! * 8, 1);
   });
 
   it("measures torso tilt", () => {
@@ -71,6 +72,90 @@ describe("analyzeSwing", () => {
     const m = analyzeSwing({ frames: [], aspectRatio: 1 });
     expect(hasSwing(m)).toBe(false);
     expect(m.validFrameRatio).toBe(0);
+  });
+
+  it("ignores walking into the shot before address", () => {
+    // 前 1.5 秒還在走位、手忽高忽低，之後才站好揮桿
+    const swing = syntheticSwing();
+    const frames: PoseFrame[] = [];
+    for (let i = 0; i < 90; i++) {
+      const t = i / 60;
+      const handY = 0.45 + 0.12 * Math.sin(t * 6);
+      const base = swing.frames[0].joints;
+      frames.push({
+        time: t,
+        joints: { ...base, leftWrist: { x: 0.3 + t * 0.1, y: handY, confidence: 0.8 }, rightWrist: { x: 0.32 + t * 0.1, y: handY, confidence: 0.8 } },
+      });
+    }
+    swing.frames.forEach((f) => frames.push({ ...f, time: f.time + 1.5 }));
+    const m = analyzeSwing({ frames, aspectRatio: 1 });
+    expect(Math.abs(m.phases.top! - 2.9)).toBeLessThan(0.1);
+    expect(Math.abs(m.phases.impact! - 3.2)).toBeLessThan(0.05);
+    expect(m.backswingSeconds!).toBeGreaterThan(m.downswingSeconds!);
+  });
+
+  it("keeps hands that leave the top of the frame as high", () => {
+    // 上桿頂點附近手超出畫面上緣，模型可信度掉到很低、y 超過 1
+    const seq = syntheticSwing();
+    seq.frames.forEach((f) => {
+      const y = f.joints.leftWrist!.y;
+      if (y > 0.7) {
+        const out = 0.97 + (y - 0.7) * 1.5;
+        f.joints.leftWrist = { ...f.joints.leftWrist!, y: out, confidence: 0.05 };
+        f.joints.rightWrist = { ...f.joints.rightWrist!, y: out, confidence: 0.05 };
+      }
+    });
+    const m = analyzeSwing(seq);
+    expect(Math.abs(m.phases.top! - 1.4)).toBeLessThan(0.1);
+    expect(Math.abs(m.phases.impact! - 1.7)).toBeLessThan(0.05);
+    expect(Math.abs(m.downswingSeconds! - 0.3)).toBeLessThan(0.08);
+    expect(m.tempoRatio!).toBeGreaterThan(2);
+    expect(m.issues.some((i) => i.includes("畫面邊緣"))).toBe(true);
+  });
+
+  it("treats wrists that vanish at the top edge as still high", () => {
+    const seq = syntheticSwing();
+    // 把原本的 0.75 當成畫面上緣（換算成 0.95），超過的手腕偵測不到：頂點前後的手都不見了
+    seq.frames.forEach((f) => {
+      for (const k of ["leftWrist", "rightWrist"] as const) {
+        const w = f.joints[k];
+        if (w && w.y > 0.75) delete f.joints[k];
+        else if (w) f.joints[k] = { ...w, y: w.y * (0.95 / 0.75) };
+      }
+    });
+    const m = analyzeSwing(seq);
+    expect(Math.abs(m.phases.top! - 1.4)).toBeLessThan(0.12);
+    expect(Math.abs(m.phases.impact! - 1.7)).toBeLessThan(0.05);
+    expect(m.backswingSeconds!).toBeGreaterThan(m.downswingSeconds!);
+  });
+
+  it("is not fooled by single glitch frames", () => {
+    const seq = syntheticSwing();
+    // 上桿途中一格手被誤判到腳邊，下桿途中一格誤判到頭上
+    for (const t of [1.0, 1.55]) {
+      const f = seq.frames.find((fr) => Math.abs(fr.time - t) < 1e-6)!;
+      const y = t === 1.0 ? 0.05 : 0.95;
+      f.joints.leftWrist = { ...f.joints.leftWrist!, y };
+      f.joints.rightWrist = { ...f.joints.rightWrist!, y };
+    }
+    const m = analyzeSwing(seq);
+    expect(m.phases.top!).toBeCloseTo(1.4, 1);
+    expect(Math.abs(m.phases.impact! - 1.7)).toBeLessThan(0.05);
+  });
+
+  it("does not report reversed tempo", () => {
+    // 上桿很快、下桿很慢：不合理，應該不顯示秒數並提示
+    const frames: PoseFrame[] = [];
+    const base = syntheticSwing().frames[0].joints;
+    for (let i = 0; i / 60 <= 4; i++) {
+      const t = i / 60;
+      const y = t < 0.5 ? 0.3 : t < 0.8 ? 0.3 + (0.5 * (t - 0.5)) / 0.3 : t < 2.3 ? 0.8 - (0.5 * (t - 0.8)) / 1.5 : t < 3 ? 0.3 + (0.5 * (t - 2.3)) / 0.7 : 0.8;
+      frames.push({ time: t, joints: { ...base, leftWrist: { x: 0.52, y, confidence: 0.8 }, rightWrist: { x: 0.54, y, confidence: 0.8 } } });
+    }
+    const m = analyzeSwing({ frames, aspectRatio: 1 });
+    expect(m.tempoRatio).toBeUndefined();
+    expect(m.backswingSeconds).toBeUndefined();
+    expect(m.issues.some((i) => i.includes("不可靠"))).toBe(true);
   });
 
   it("flags a recording that stops at the top", () => {

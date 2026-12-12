@@ -1,6 +1,16 @@
 import type { JointName, JointPoint, PoseFrame, PoseSequence, SwingMetrics } from "../types";
 
 const MIN_CONFIDENCE = 0.3;
+/** 手腕高於這個高度（畫面上緣附近或之外）時，即使可信度低也保留 */
+const TOP_EDGE = 0.97;
+/** 出框的手腕高度上限，避免模型外推出離譜的數字 */
+const MAX_HAND_Y = 1.15;
+/** 手在這個高度以上突然偵測不到，視為舉出畫面上緣 */
+const LOST_AT_TOP = 0.9;
+/** 準備到擊球的位移超過這個軀幹長度倍數，視為偵測錯誤 */
+const MAX_SHIFT = 1;
+/** 軀幹角度超過這個值（幾乎躺平），視為偵測錯誤 */
+const MAX_TILT = 70;
 
 interface Point {
   x: number;
@@ -26,15 +36,24 @@ export function analyzeSwing(sequence: PoseSequence, timeScale = 1): SwingMetric
   };
   const ar = sequence.aspectRatio > 0 ? sequence.aspectRatio : 1;
 
-  // 1. 雙手位置（兩腕平均）
+  // 1. 雙手位置（兩腕平均）。
+  //    手舉到畫面上緣外時，姿勢模型給的可信度很低，但「在畫面上方」這件事本身是對的：
+  //    保留這些點並把高度壓在上限內，否則上桿頂點會被當成缺資料，階段判斷整個錯位。
   const samples: Sample[] = [];
   for (const frame of sequence.frames) {
     const wrists = [frame.joints.leftWrist, frame.joints.rightWrist].filter(
-      (j): j is JointPoint => !!j && j.confidence >= MIN_CONFIDENCE,
+      (j): j is JointPoint => !!j && (j.confidence >= MIN_CONFIDENCE || j.y >= TOP_EDGE),
     );
-    if (wrists.length === 0) continue;
+    if (wrists.length === 0) {
+      // 手剛才還在畫面頂端、這格整個消失：多半是舉出畫面外，當作仍在高處
+      const last = samples[samples.length - 1];
+      if (last && last.hands.y >= LOST_AT_TOP) {
+        samples.push({ time: frame.time, hands: { x: last.hands.x, y: Math.max(last.hands.y, TOP_EDGE) }, frame });
+      }
+      continue;
+    }
     const x = wrists.reduce((s, w) => s + w.x, 0) / wrists.length;
-    const y = wrists.reduce((s, w) => s + w.y, 0) / wrists.length;
+    const y = Math.min(MAX_HAND_Y, wrists.reduce((s, w) => s + w.y, 0) / wrists.length);
     samples.push({ time: frame.time, hands: { x: x * ar, y }, frame });
   }
 
@@ -53,53 +72,92 @@ export function analyzeSwing(sequence: PoseSequence, timeScale = 1): SwingMetric
     return metrics;
   }
 
-  // 2. 平滑手部高度
-  const y = movingAverage(samples.map((s) => s.hands.y), 1);
+  // 2. 平滑手部高度：先用中位數濾掉單格誤判，再做移動平均
+  const y = movingAverage(medianFilter(samples.map((s) => s.hands.y), 2), 1);
   const n = y.length;
-  const head = Math.min(5, n);
-  const addressY = median(y.slice(0, head));
-  const addressHands = average(samples.slice(0, head).map((s) => s.hands));
-  metrics.phases.address = samples[0].time;
+  const times = samples.map((s) => s.time);
+  /** 真實時間的視窗換成影片時間 */
+  const videoSeconds = (real: number) => real / (timeScale > 0 ? timeScale : 1);
 
-  const maxY = Math.max(...y);
+  // 先用整段的低點當暫時基準，找出主要那一次揮桿（避開開頭走位、試揮、小幅晃桿）
+  const baseline = percentile(y, 0.1);
+  const maxY0 = Math.max(...y);
+  if (maxY0 - baseline < 0.08) {
+    metrics.issues.push("未偵測到明顯的上桿動作。請確認影片包含完整揮桿，且手部沒有被身體或球桿遮住。");
+    return metrics;
+  }
+  const iUp0 = y.findIndex((v) => v > baseline + 0.6 * (maxY0 - baseline));
+
+  // 3. 準備姿勢：從上桿途中往回找，雙手最後一次「靜止」的位置就是起桿點。
+  //    影片開頭可能還在走位、站直，不能直接當準備姿勢。
+  const still = stillIndexBefore(samples, iUp0, videoSeconds, timeScale);
+  const addressIndex = still;
+  const restStart = findIndexAtOrAfter(times, times[addressIndex] - videoSeconds(0.15));
+  const addressY = median(y.slice(restStart, addressIndex + 1));
+  const addressHands = samples[addressIndex].hands;
+  metrics.phases.address = samples[addressIndex].time;
+
+  const maxY = Math.max(...y.slice(addressIndex));
   const range = maxY - addressY;
   if (range < 0.08) {
     metrics.issues.push("未偵測到明顯的上桿動作。請確認影片包含完整揮桿，且手部沒有被身體或球桿遮住。");
     return metrics;
   }
 
-  // 3. 手的高度 低 → 高 → 低 → 高：上桿頂點、擊球、收桿
+  // 4. 擊球：上桿之後，雙手第一次回到準備高度附近（連續兩格），再取附近的最低點
   const high = addressY + 0.6 * range;
-  const iUp = y.findIndex((v) => v > high);
-  if (iUp < 0) return metrics;
-  const iDown = findFrom(y, iUp, (v) => v < high) ?? n;
-  const top = argmax(y, iUp, iDown);
+  const low = addressY + 0.2 * range;
+  const iUp = findFrom(y, addressIndex, (v) => v > high);
+  if (iUp === undefined) return metrics;
+  let iBack: number | undefined;
+  for (let i = iUp + 1; i < n; i++) {
+    if (y[i] <= low && (i + 1 >= n || y[i + 1] <= low)) {
+      iBack = i;
+      break;
+    }
+  }
+
+  // 上桿頂點：頂點附近常是一段高原（手出框時更明顯），取高原中間
+  const topEnd = iBack ?? n;
+  const top = plateauCenter(y, iUp, topEnd, 0.03 * range);
   metrics.phases.top = samples[top].time;
 
+  // 起桿：從頂點往回，雙手離開準備位置的那一格
   const moveThreshold = Math.max(0.02, 0.08 * range);
-  let takeaway = 0;
-  for (let i = 0; i < top; i++) {
-    if (distance(samples[i].hands, addressHands) > moveThreshold) {
+  let takeaway = addressIndex;
+  for (let i = top; i > addressIndex; i--) {
+    if (distance(samples[i - 1].hands, addressHands) <= moveThreshold) {
       takeaway = i;
       break;
     }
   }
   metrics.phases.takeaway = samples[takeaway].time;
 
-  if (iDown < n) {
-    const iRise = findFrom(y, iDown, (v) => v > high) ?? n;
-    const impact = argmin(y, iDown, iRise);
+  if (iBack !== undefined) {
+    const windowEnd = findIndexAtOrAfter(times, times[iBack] + videoSeconds(0.12));
+    const impact = argmin(y, iBack, Math.max(iBack + 1, Math.min(n, windowEnd + 1)));
     metrics.phases.impact = samples[impact].time;
-    if (iRise < n) metrics.phases.finish = samples[argmax(y, iRise, n)].time;
+    const finishEnd = findIndexAtOrAfter(times, times[impact] + videoSeconds(1.5));
+    if (finishEnd > impact + 1) metrics.phases.finish = samples[argmax(y, impact + 1, Math.min(n, finishEnd + 1))].time;
 
     const back = (samples[top].time - samples[takeaway].time) * timeScale;
     const down = (samples[impact].time - samples[top].time) * timeScale;
-    if (back > 0) metrics.backswingSeconds = back;
-    if (down > 0) metrics.downswingSeconds = down;
-    if (back > 0 && down > 0) metrics.tempoRatio = back / down;
+    const plausible = back > 0.3 && back < 3 && down > 0.1 && down < 0.8 && down < back;
+    if (plausible) {
+      metrics.backswingSeconds = back;
+      metrics.downswingSeconds = down;
+      metrics.tempoRatio = back / down;
+    } else if (back > 0 && down > 0) {
+      const ratio = back / down;
+      metrics.issues.push(
+        ratio >= 2 && ratio <= 4.5 && down >= 0.6
+          ? "算出的揮桿秒數比一般慢很多。如果這是慢動作影片，請在「影片速度」選擇放慢的倍數後重新分析。"
+          : "這支影片的上桿頂點或擊球時間點判斷不可靠，節奏秒數先不顯示。常見原因是上桿時手出框或被身體擋住，請讓全身與手部完整入鏡後重拍。",
+      );
+    }
 
-    // 4. 頭部與骨盆位移（準備 → 擊球）
-    const addressFrame = samples[0].frame;
+    // 5. 頭部與骨盆位移（準備 → 擊球）
+    const addressFrame = samples[addressIndex].frame;
     const impactFrame = samples[impact].frame;
     const torso = torsoVector(addressFrame, ar);
     if (torso) {
@@ -107,35 +165,34 @@ export function analyzeSwing(sequence: PoseSequence, timeScale = 1): SwingMetric
       if (length > 0.01) {
         const a = headPoint(addressFrame, ar);
         const b = headPoint(impactFrame, ar);
-        if (a && b) {
+        if (a && b && Math.hypot(b.x - a.x, b.y - a.y) / length <= MAX_SHIFT) {
           metrics.headShiftX = (b.x - a.x) / length;
           metrics.headShiftY = (b.y - a.y) / length;
         }
         const ra = point(addressFrame, "root", ar);
         const rb = point(impactFrame, "root", ar);
-        if (ra && rb) {
+        if (ra && rb && Math.hypot(rb.x - ra.x, rb.y - ra.y) / length <= MAX_SHIFT) {
           metrics.hipShiftX = (rb.x - ra.x) / length;
           metrics.hipShiftY = (rb.y - ra.y) / length;
         }
       }
     }
-    metrics.torsoTiltImpact = torsoTilt(impactFrame, ar);
+    metrics.torsoTiltImpact = plausibleTilt(torsoTilt(impactFrame, ar));
   } else {
     metrics.issues.push("上桿頂點之後影片就結束了，找不到擊球畫格。請錄到收桿為止。");
   }
 
-  metrics.torsoTiltAddress = torsoTilt(samples[0].frame, ar);
-  metrics.torsoTiltTop = torsoTilt(samples[top].frame, ar);
+  metrics.torsoTiltAddress = plausibleTilt(torsoTilt(samples[addressIndex].frame, ar));
+  metrics.torsoTiltTop = plausibleTilt(torsoTilt(samples[top].frame, ar));
 
-  // 5. 出框檢查
+  // 6. 出框檢查
   const topFrame = samples[top].frame;
   const topWrists = [topFrame.joints.leftWrist, topFrame.joints.rightWrist].filter((j): j is JointPoint => !!j);
-  if (topWrists.some((w) => w.x < 0.03 || w.x > 0.97 || w.y > 0.97)) {
-    metrics.issues.push("上桿頂點時手部接近畫面邊緣，可能出框。請把手機拉遠一點。");
+  if (samples[top].hands.y >= TOP_EDGE || topWrists.some((w) => w.x < 0.03 || w.x > 0.97 || w.y > TOP_EDGE)) {
+    metrics.issues.push("上桿頂點時手部接近或超出畫面邊緣。請把手機拉遠一點，讓舉高的手也在畫面內。");
   }
   return metrics;
 }
-
 export function torsoTilt(frame: PoseFrame, ar: number): number | undefined {
   const v = torsoVector(frame, ar);
   if (!v || v.y <= 0) return undefined;
@@ -177,14 +234,6 @@ export function median(values: number[]): number {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-function average(points: Point[]): Point {
-  const c = Math.max(points.length, 1);
-  return {
-    x: points.reduce((s, p) => s + p.x, 0) / c,
-    y: points.reduce((s, p) => s + p.y, 0) / c,
-  };
-}
-
 function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
@@ -205,4 +254,55 @@ function argmin(v: number[], lo: number, hi: number): number {
   let best = lo;
   for (let i = lo + 1; i < hi; i++) if (v[i] < v[best]) best = i;
   return best;
+}
+
+function plausibleTilt(deg: number | undefined): number | undefined {
+  return deg !== undefined && deg <= MAX_TILT ? deg : undefined;
+}
+
+/**
+ * 從 from 往回找雙手「靜止」的最後一格（約 0.2 秒內移動很少）。找不到就回傳第一格。
+ * 速度用真實時間計算，慢動作影片也適用。
+ */
+function stillIndexBefore(samples: Sample[], from: number, videoSeconds: (s: number) => number, timeScale: number): number {
+  const half = videoSeconds(0.1);
+  const times = samples.map((s) => s.time);
+  for (let i = Math.max(0, from); i >= 0; i--) {
+    const lo = findIndexAtOrAfter(times, times[i] - half);
+    const hi = Math.min(samples.length - 1, findIndexAtOrAfter(times, times[i] + half));
+    const dt = (times[hi] - times[lo]) * (timeScale > 0 ? timeScale : 1);
+    if (hi <= lo || dt <= 0) continue;
+    const speed = distance(samples[hi].hands, samples[lo].hands) / dt;
+    if (speed < STILL_SPEED) return i;
+  }
+  return 0;
+}
+
+/** 每秒移動少於畫面高度的這個比例，視為靜止 */
+const STILL_SPEED = 0.15;
+
+/** 第一個時間 ≥ t 的索引；都比 t 小就回傳最後一格 */
+function findIndexAtOrAfter(times: number[], t: number): number {
+  const i = times.findIndex((v) => v >= t);
+  return i < 0 ? times.length - 1 : i;
+}
+
+/** [lo, hi) 中最高點所在的高原（與最高點相差 tolerance 內的連續區段）的中間 */
+function plateauCenter(v: number[], lo: number, hi: number, tolerance: number): number {
+  const peak = argmax(v, lo, hi);
+  let a = peak;
+  let b = peak;
+  while (a - 1 >= lo && v[a - 1] >= v[peak] - tolerance) a--;
+  while (b + 1 < hi && v[b + 1] >= v[peak] - tolerance) b++;
+  return Math.round((a + b) / 2);
+}
+
+export function medianFilter(values: number[], radius: number): number[] {
+  if (radius <= 0 || values.length <= 2) return values.slice();
+  return values.map((_, i) => median(values.slice(Math.max(0, i - radius), Math.min(values.length, i + radius + 1))));
+}
+
+function percentile(values: number[], p: number): number {
+  const s = values.slice().sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.max(0, Math.floor(p * (s.length - 1))))];
 }
