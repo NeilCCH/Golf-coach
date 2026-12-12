@@ -147,6 +147,11 @@ export function analyzeSwing(sequence: PoseSequence, timeScale = 1): SwingMetric
       metrics.backswingSeconds = back;
       metrics.downswingSeconds = down;
       metrics.tempoRatio = back / down;
+      const speed = peakHandSpeed(samples, top, impact, samples[addressIndex].frame, ar, timeScale);
+      if (speed) {
+        metrics.handSpeed = speed.value;
+        metrics.downswingFrames = impact - top;
+      }
     } else if (back > 0 && down > 0) {
       const ratio = back / down;
       metrics.issues.push(
@@ -254,6 +259,31 @@ function argmin(v: number[], lo: number, hi: number): number {
   let best = lo;
   for (let i = lo + 1; i < hi; i++) if (v[i] < v[best]) best = i;
   return best;
+}
+
+/**
+ * 下桿（頂點→擊球）雙手的最高速度，以準備姿勢的軀幹長度為單位、真實時間每秒。
+ * 用身體比例當單位，手機拉遠拉近都不影響。
+ */
+function peakHandSpeed(
+  samples: Sample[], top: number, impact: number, addressFrame: PoseFrame, ar: number, timeScale: number,
+): { value: number } | undefined {
+  const torso = torsoVector(addressFrame, ar);
+  if (!torso) return undefined;
+  const length = Math.hypot(torso.x, torso.y);
+  if (length < 0.01 || impact - top < 3) return undefined;
+  const lo = Math.max(0, top - 2);
+  const hi = Math.min(samples.length - 1, impact + 2);
+  const xs = medianFilter(samples.slice(lo, hi + 1).map((s) => s.hands.x), 1);
+  const ys = medianFilter(samples.slice(lo, hi + 1).map((s) => s.hands.y), 1);
+  const scale = timeScale > 0 ? timeScale : 1;
+  let best = 0;
+  for (let i = top - lo + 1; i <= impact - lo - 1; i++) {
+    const dt = (samples[lo + i + 1].time - samples[lo + i - 1].time) * scale;
+    if (dt <= 0) continue;
+    best = Math.max(best, Math.hypot(xs[i + 1] - xs[i - 1], ys[i + 1] - ys[i - 1]) / dt);
+  }
+  return best > 0 ? { value: best / length } : undefined;
 }
 
 function plausibleTilt(deg: number | undefined): number | undefined {

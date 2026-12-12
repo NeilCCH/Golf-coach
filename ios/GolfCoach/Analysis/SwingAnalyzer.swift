@@ -53,6 +53,10 @@ struct SwingMetrics: Codable, Equatable {
     var headShiftY: Double?
     var hipShiftX: Double?
     var hipShiftY: Double?
+    /// 下桿雙手最高速度：準備姿勢軀幹長度／秒（真實時間）
+    var handSpeed: Double?
+    /// 頂點到擊球之間的取樣格數，越多手速越準
+    var downswingFrames: Int?
     var validFrameRatio: Double = 0
     var analyzedFrameCount: Int = 0
     var issues: [String] = []
@@ -189,6 +193,11 @@ enum SwingAnalyzer {
                 metrics.backswingSeconds = back
                 metrics.downswingSeconds = down
                 metrics.tempoRatio = back / down
+                if let speed = peakHandSpeed(samples, top: top, impact: impact,
+                                             addressFrame: samples[addressIndex].frame, ar: ar, scale: scale) {
+                    metrics.handSpeed = speed
+                    metrics.downswingFrames = impact - top
+                }
             } else if back > 0, down > 0 {
                 let ratio = back / down
                 metrics.issues.append(ratio >= 2 && ratio <= 4.5 && down >= 0.6
@@ -229,6 +238,29 @@ enum SwingAnalyzer {
             metrics.issues.append("上桿頂點時手部接近或超出畫面邊緣。請把手機拉遠一點，讓舉高的手也在畫面內。")
         }
         return metrics
+    }
+
+    /// 下桿（頂點→擊球）雙手最高速度，以準備姿勢軀幹長度為單位、真實時間每秒。手機遠近不影響。
+    private static func peakHandSpeed(_ samples: [Sample], top: Int, impact: Int,
+                                      addressFrame: PoseFrame, ar: Double, scale: Double) -> Double? {
+        guard let torso = torsoVector(addressFrame, ar: ar) else { return nil }
+        let length = (torso.x * torso.x + torso.y * torso.y).squareRoot()
+        guard length >= 0.01, impact - top >= 3 else { return nil }
+        let lo = max(0, top - 2)
+        let hi = min(samples.count - 1, impact + 2)
+        let xs = medianFilter(samples[lo...hi].map(\.hands.x), radius: 1)
+        let ys = medianFilter(samples[lo...hi].map(\.hands.y), radius: 1)
+        var best = 0.0
+        var i = top - lo + 1
+        while i <= impact - lo - 1 {
+            let dt = (samples[lo + i + 1].time - samples[lo + i - 1].time) * scale
+            if dt > 0 {
+                let dx = xs[i + 1] - xs[i - 1], dy = ys[i + 1] - ys[i - 1]
+                best = max(best, (dx * dx + dy * dy).squareRoot() / dt)
+            }
+            i += 1
+        }
+        return best > 0 ? best / length : nil
     }
 
     private static func plausibleTilt(_ deg: Double?) -> Double? {

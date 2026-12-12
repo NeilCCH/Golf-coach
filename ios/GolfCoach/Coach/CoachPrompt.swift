@@ -17,7 +17,7 @@ enum CoachPrompt {
     static let request = "請依照判斷規則，給出這次揮桿的回饋。"
 
     static func context(setup: ShotSetup, metrics: SwingMetrics, playbackSpeed: PlaybackSpeed, frameCount: Int, equipment: BagClub? = nil,
-                        background: PlayerBackground? = nil) -> String {
+                        background: PlayerBackground? = nil, simLink: SimLink? = nil) -> String {
         func seconds(_ v: Double?) -> String { v.map { String(format: "%.2f 秒", $0) } ?? "無法計算" }
         func degrees(_ v: Double?) -> String { v.map { String(format: "%.0f°", $0) } ?? "無法計算" }
         func shift(_ v: Double?) -> String { v.map { String(format: "%+.2f", $0) } ?? "無法計算" }
@@ -34,6 +34,9 @@ enum CoachPrompt {
             "準備到擊球的骨盆位移（同上單位）：x \(shift(metrics.hipShiftX))、y \(shift(metrics.hipShiftY))",
             "有效偵測畫格比例：\(Int(metrics.validFrameRatio * 100))%（共分析 \(metrics.analyzedFrameCount) 格）",
         ]
+        if let simLines = simLink?.coachLines, !simLines.isEmpty {
+            lines += ["", "【這一球的模擬器數據】（與影片同一球，以實測為準）"] + simLines
+        }
         if let background {
             lines += ["", "【球友背景】（練習要避開身體限制；自述和數據不一致時以數據為準）"]
             lines += background.profile

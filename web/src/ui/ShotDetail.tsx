@@ -1,3 +1,4 @@
+import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { extractKeyframes, extractPose } from "../analysis/poseExtractor";
 import { analyzeSwing } from "../analysis/swingAnalyzer";
@@ -17,7 +18,11 @@ import {
 } from "../types";
 import type { ShotActions } from "./App";
 import { playerBackground } from "../profile/background";
-import type { SimSession } from "../sim/types";
+import { activeShots, formatValue, SIM_FIELDS, withDerived, type SimSession } from "../sim/types";
+import { ShotEditor } from "./SimSession";
+import { simLinkLines } from "../speed/simLink";
+import { estimateSpeed, linkableSessions, type SpeedEstimate } from "../speed/estimate";
+import type { SimLink } from "../types";
 
 interface Props {
   shot: ShotRecord;
@@ -110,7 +115,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
       }
       const coach = await requestCoachFeedback(
         settings.apiKey, shot.setup, metrics, shot.playbackSpeed, keyframes,
-        backgroundLines(playerBackground(simSessions, videoShots)),
+        [...simLinkLines(shot.simLink), ...backgroundLines(playerBackground(simSessions, videoShots))],
       );
       await actions.update({ ...shot, coach, coachedAt: Date.now() });
     } catch (e) {
@@ -213,6 +218,15 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
 
       {metrics && <MetricsCard metrics={metrics} onSeek={seek} />}
 
+      {metrics && hasSwing(metrics) && (
+        <SpeedCard
+          shot={shot}
+          estimate={estimateSpeed(shot, videoShots, simSessions)}
+          simSessions={simSessions}
+          onLink={(simLink) => void actions.update({ ...shot, simLink })}
+        />
+      )}
+
       {metrics && shot.coach && <CoachCard feedback={shot.coach} />}
 
       {metrics && hasSwing(metrics) && (
@@ -268,6 +282,175 @@ function MetricsCard({ metrics, onSeek }: { metrics: SwingMetrics; onSeek: (t: n
       ))}
       <p class="muted tiny">數據來源：手機本機姿勢偵測（2D）。桿面角、桿頭路徑與球路需另外由模擬器或球路追蹤取得。</p>
     </section>
+  );
+}
+
+function SpeedCard({ shot, estimate, simSessions, onLink }: {
+  shot: ShotRecord;
+  estimate: SpeedEstimate | undefined;
+  simSessions: SimSession[];
+  onLink: (link: SimLink | undefined) => void;
+}) {
+  const r0 = (v: number) => Math.round(v);
+  const angle = cameraAngleLabel[shot.setup.cameraAngle];
+  return (
+    <section class="card speed-card">
+      <h2>桿頭速度與距離估計</h2>
+      {!estimate ? (
+        <p class="muted small">這支影片量不到下桿手速（可能下桿太快、畫格太少，或身體沒有完整入鏡）。</p>
+      ) : (
+        <>
+          <dl class="metrics">
+            <dt>下桿手部最高速度</dt>
+            <dd>{estimate.handSpeed.toFixed(1)} 軀幹長／秒</dd>
+            {estimate.clubSpeed && (
+              <>
+                <dt>估計桿頭速度</dt>
+                <dd><strong>{r0(estimate.clubSpeed.value)} mph</strong> <small class="muted">（{r0(estimate.clubSpeed.lo)}–{r0(estimate.clubSpeed.hi)}）</small></dd>
+                <dt>估計球速</dt>
+                <dd>{r0(estimate.ballSpeed!.lo)}–{r0(estimate.ballSpeed!.hi)} mph</dd>
+                <dt>估計飛行距離 Carry</dt>
+                <dd><strong>{r0(estimate.carry!.lo)}–{r0(estimate.carry!.hi)} 碼</strong></dd>
+              </>
+            )}
+            {estimate.actual?.clubSpeed !== undefined && (
+              <>
+                <dt>模擬器實測</dt>
+                <dd>
+                  {estimate.actual.clubSpeed} mph
+                  {estimate.actual.carry !== undefined ? `・${estimate.actual.carry} 碼` : ""}
+                </dd>
+              </>
+            )}
+          </dl>
+          {estimate.clubSpeed ? (
+            <p class="muted tiny">
+              依你 {estimate.calibrated} 球{angle}機位的影片＋模擬器配對校正；距離換算用
+              {estimate.basis?.personal ? `你這支桿 ${estimate.basis.n} 球模擬器數據` : "一般業餘球友的平均（這支桿的模擬器數據不到 3 球）"}。
+              球速、距離還會受擊球點與發射條件影響，請當參考範圍。
+            </p>
+          ) : (
+            <div class="calib">
+              <div class="row">
+                <span class="small">{angle}機位校正進度</span>
+                <span class="push mono small">{estimate.calibrated} / {estimate.needed} 球</span>
+              </div>
+              <progress value={Math.min(estimate.calibrated, estimate.needed)} max={estimate.needed} />
+              <p class="muted tiny">
+                在模擬器打球時同時錄影，把影片對應到模擬器那一球。累積 {estimate.needed} 球同機位的配對後，就能只靠影片估計桿頭速度和距離。
+              </p>
+            </div>
+          )}
+          {estimate.lowFrameRate && (
+            <p class="issue">下桿只拍到很少畫格，手速誤差較大。建議用 iPhone 慢動作（120／240 fps）錄影。</p>
+          )}
+        </>
+      )}
+      <SimLinkEditor shot={shot} simSessions={simSessions} onLink={onLink} />
+    </section>
+  );
+}
+
+function SimLinkEditor({ shot, simSessions, onLink }: {
+  shot: ShotRecord;
+  simSessions: SimSession[];
+  onLink: (link: SimLink | undefined) => void;
+}) {
+  const [mode, setMode] = useState<"closed" | "pick" | "manual">("closed");
+  const sessions = linkableSessions(shot.setup.club, simSessions);
+  const [sessionId, setSessionId] = useState(shot.simLink?.sessionId ?? sessions[0]?.id ?? "");
+  const link = shot.simLink;
+  const session = sessions.find((s) => s.id === sessionId);
+
+  if (mode === "manual") {
+    const { sessionId: _s, simShotId: _i, ...fields } = link ?? {};
+    return (
+      <ShotEditor
+        shot={{ id: "link", ...fields }}
+        isNew={!link}
+        onCancel={() => setMode("closed")}
+        onSave={({ id: _id, excluded: _ex, ...values }) => {
+          onLink(values);
+          setMode("closed");
+        }}
+      />
+    );
+  }
+
+  if (mode === "closed") {
+    return link ? (
+      <div class="sim-link">
+        <SimLinkData link={link} />
+        <div class="row">
+          <button type="button" class="button small-button" onClick={() => setMode("manual")}>編輯數據</button>
+          {sessions.length > 0 && <button type="button" class="button small-button" onClick={() => setMode("pick")}>改選場次</button>}
+          <button type="button" class="button small-button" onClick={() => onLink(undefined)}>取消對應</button>
+        </div>
+      </div>
+    ) : (
+      <div class="sim-link">
+        {sessions.length > 0 && (
+          <button type="button" class="button" onClick={() => setMode("pick")}>從模擬器紀錄選這一球</button>
+        )}
+        <button type="button" class="button" onClick={() => setMode("manual")}>輸入這一球的模擬器數據</button>
+        <p class="muted tiny">補上模擬器數據後，會顯示在這裡、加入桿速校正，並一起給 AI 教練參考。</p>
+      </div>
+    );
+  }
+
+  return (
+    <div class="sim-link">
+      <label>
+        模擬器場次（{shot.setup.club}）
+        <select value={sessionId} onChange={(e) => setSessionId(e.currentTarget.value)}>
+          {sessions.map((s) => (
+            <option key={s.id} value={s.id}>
+              {new Date(s.createdAt).toLocaleDateString("zh-TW")}{s.device ? ` ${s.device}` : ""}（{activeShots(s).length} 球）
+            </option>
+          ))}
+        </select>
+      </label>
+      {session && (
+        <div class="choice-row sim-pick">
+          {activeShots(session).map((s, i) =>
+            s.clubSpeed ? (
+              <button
+                key={s.id}
+                type="button"
+                class={link?.simShotId === s.id ? "is-on" : ""}
+                onClick={() => {
+                  const { id, excluded: _ex, ...values } = s;
+                  onLink({ ...values, sessionId: session.id, simShotId: id });
+                  setMode("closed");
+                }}
+              >
+                第 {i + 1} 球・{s.clubSpeed} mph{s.carry !== undefined ? `・${s.carry} 碼` : ""}
+              </button>
+            ) : null,
+          )}
+        </div>
+      )}
+      <button type="button" class="button small-button" onClick={() => setMode("closed")}>取消</button>
+    </div>
+  );
+}
+
+/** 已對應的模擬器數據：只列出有填的欄位 */
+function SimLinkData({ link }: { link: SimLink }) {
+  const full = withDerived({ id: "link", ...link });
+  const filled = SIM_FIELDS.filter((f) => full[f.key] !== undefined);
+  return (
+    <>
+      <h3 class="sub-h">這一球的模擬器數據{link.shotType ? `・${link.shotType}` : ""}</h3>
+      <dl class="metrics">
+        {filled.map((f) => (
+          <Fragment key={f.key}>
+            <dt>{f.label}</dt>
+            <dd>{formatValue(f.key, full[f.key])}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </>
   );
 }
 

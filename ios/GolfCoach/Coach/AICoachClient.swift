@@ -85,11 +85,11 @@ struct AICoachClient {
 
     func review(setup: ShotSetup, metrics: SwingMetrics, playbackSpeed: PlaybackSpeed,
                 keyframes: [CoachKeyframe], equipment: BagClub? = nil,
-                background: PlayerBackground? = nil) async throws -> CoachFeedback {
+                background: PlayerBackground? = nil, simLink: SimLink? = nil) async throws -> CoachFeedback {
         guard !apiKey.isEmpty else { throw AICoachError.missingAPIKey }
 
         var content: [[String: Any]] = [
-            ["type": "text", "text": CoachPrompt.context(setup: setup, metrics: metrics, playbackSpeed: playbackSpeed, frameCount: keyframes.count, equipment: equipment, background: background)],
+            ["type": "text", "text": CoachPrompt.context(setup: setup, metrics: metrics, playbackSpeed: playbackSpeed, frameCount: keyframes.count, equipment: equipment, background: background, simLink: simLink)],
         ]
         for frame in keyframes {
             content.append(["type": "text", "text": "畫格：\(frame.label)（影片時間 \(String(format: "%.2f", frame.videoTime)) 秒）"])

@@ -49,6 +49,55 @@ struct ShotSetup: Codable, Equatable {
     static let goals = ["出球方向", "擊球距離", "揮桿節奏", "姿勢穩定", "自由練習"]
 }
 
+/// 影片對應到的模擬器那一球：所有模擬器欄位直接複製一份，場次刪掉也不會遺失。
+/// 可以從模擬器場次挑選，也可以手動輸入。
+struct SimLink: Codable, Equatable {
+    var sessionID: UUID?
+    var simShotID: UUID?
+    var values: [SimField: Double] = [:]
+    var shotType: String?
+
+    var clubSpeed: Double? { values[.clubSpeed] }
+    var ballSpeed: Double? { values[.ballSpeed] }
+    var carry: Double? { values[.carry] }
+
+    init(sessionID: UUID? = nil, simShotID: UUID? = nil, values: [SimField: Double] = [:], shotType: String? = nil) {
+        self.sessionID = sessionID
+        self.simShotID = simShotID
+        self.values = values
+        self.shotType = shotType
+    }
+
+    init(clubSpeed: Double?, ballSpeed: Double? = nil, carry: Double? = nil) {
+        self.init()
+        values[.clubSpeed] = clubSpeed
+        values[.ballSpeed] = ballSpeed
+        values[.carry] = carry
+    }
+
+    /// 從模擬器的一球複製
+    init(shot: SimShot, sessionID: UUID?) {
+        self.init(sessionID: sessionID, simShotID: shot.id, values: shot.values, shotType: shot.shotType)
+    }
+
+    /// 轉成 SimShot，方便編輯與計算衍生欄位
+    var asShot: SimShot {
+        var s = SimShot()
+        s.values = values
+        s.shotType = shotType
+        return s
+    }
+
+    /// 給 AI 教練的這一球模擬器數據
+    var coachLines: [String] {
+        let full = asShot.derived
+        var parts = SimField.allCases.compactMap { f in full[f].map { "\(f.label) \(f.format($0))" } }
+        if let shotType { parts.append("球路 \(shotType)") }
+        guard !parts.isEmpty else { return [] }
+        return ["這一球的模擬器實測：" + parts.joined(separator: "；") + "（左右方向：L＝左、R＝右）"]
+    }
+}
+
 struct ShotRecord: Codable, Identifiable, Equatable {
     var id = UUID()
     var createdAt = Date()
@@ -58,6 +107,8 @@ struct ShotRecord: Codable, Identifiable, Equatable {
     var playbackSpeed: PlaybackSpeed = .realTime
     var recordedFrameRate: Double?
     var metrics: SwingMetrics?
+    /// 這支影片對應的模擬器實測數據，用來校正桿頭速度估計
+    var simLink: SimLink?
     var coach: CoachFeedback?
     var coachedAt: Date?
 }

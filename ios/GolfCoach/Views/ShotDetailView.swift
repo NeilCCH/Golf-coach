@@ -68,6 +68,16 @@ struct ShotDetailView: View {
                 if let metrics = shot.metrics {
                     MetricsCard(metrics: metrics) { time in seek(to: time) }
 
+                    if metrics.hasSwing {
+                        SpeedCard(shot: shot,
+                                  estimate: SpeedEstimator.estimate(for: shot, videos: store.shots, sims: sims.sessions),
+                                  sessions: SpeedEstimator.linkableSessions(club: shot.setup.club, sims: sims.sessions)) { link in
+                            var updated = shot
+                            updated.simLink = link
+                            store.update(updated)
+                        }
+                    }
+
                     coachSection(shot, metrics: metrics)
                 }
             }

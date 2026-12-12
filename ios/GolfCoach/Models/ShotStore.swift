@@ -114,7 +114,7 @@ final class ShotStore: ObservableObject {
         let client = AICoachClient(apiKey: KeychainStore.loadAPIKey())
         let feedback = try await client.review(setup: shot.setup, metrics: metrics,
                                                playbackSpeed: shot.playbackSpeed, keyframes: keyframes,
-                                               equipment: equipment, background: background)
+                                               equipment: equipment, background: background, simLink: shot.simLink)
         guard var updated = self.shot(id: shotID) else { return }
         updated.coach = feedback
         updated.coachedAt = Date()

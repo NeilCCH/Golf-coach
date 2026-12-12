@@ -1,3 +1,4 @@
+import type { SimShot } from "./sim/types";
 export type Handedness = "right" | "left";
 export type CameraAngle = "downTheLine" | "faceOn";
 export type VideoSource = "camera" | "library";
@@ -80,6 +81,10 @@ export interface SwingMetrics {
   headShiftY?: number;
   hipShiftX?: number;
   hipShiftY?: number;
+  /** 下桿雙手最高速度：準備姿勢軀幹長度／秒（真實時間） */
+  handSpeed?: number;
+  /** 頂點到擊球之間的取樣格數，越多手速越準 */
+  downswingFrames?: number;
   validFrameRatio: number;
   analyzedFrameCount: number;
   issues: string[];
@@ -100,6 +105,15 @@ export interface CoachFeedback {
   data_gaps: string[];
 }
 
+/**
+ * 影片對應到的模擬器那一球：所有模擬器欄位直接複製一份，場次刪掉也不會遺失。
+ * 可以從模擬器場次挑選，也可以手動輸入。
+ */
+export type SimLink = Omit<SimShot, "id" | "excluded"> & {
+  sessionId?: string;
+  simShotId?: string;
+};
+
 export interface ShotRecord {
   id: string;
   createdAt: number;
@@ -109,6 +123,8 @@ export interface ShotRecord {
   playbackSpeed: PlaybackSpeed;
   recordedFrameRate?: number;
   metrics?: SwingMetrics;
+  /** 這支影片對應的模擬器實測數據，用來校正桿頭速度估計 */
+  simLink?: SimLink;
   coach?: CoachFeedback;
   coachedAt?: number;
 }

@@ -412,7 +412,7 @@ function SimCoachView({ session }: { session: Session }) {
 }
 
 /** 單球編輯：方向欄位用 L／R 切換，存成「右正左負」 */
-function ShotEditor({ shot, isNew, onSave, onCancel }: { shot: SimShot; isNew: boolean; onSave: (s: SimShot) => void; onCancel: () => void }) {
+export function ShotEditor({ shot, isNew, onSave, onCancel }: { shot: SimShot; isNew: boolean; onSave: (s: SimShot) => void; onCancel: () => void }) {
   const [draft, setDraft] = useState<SimShot>(shot);
   const [sides, setSides] = useState<Partial<Record<SimField, "L" | "R">>>(() =>
     Object.fromEntries(SIM_FIELDS.filter((f) => f.directional).map((f) => [f.key, (shot[f.key] ?? 0) < 0 ? "L" : "R"])),
