@@ -119,6 +119,12 @@ export type SimLink = Omit<SimShot, "id" | "excluded"> & {
   simShotId?: string;
 };
 
+/** 自填設備數據：其他設備量到的上桿／下桿秒數 */
+export interface DeviceTempo {
+  backswing: number;
+  downswing: number;
+}
+
 export interface ShotRecord {
   id: string;
   createdAt: number;
@@ -130,6 +136,8 @@ export interface ShotRecord {
   metrics?: SwingMetrics;
   /** 這支影片對應的模擬器實測數據，用來校正桿頭速度估計 */
   simLink?: SimLink;
+  /** 自填設備數據：手錶或感測器量到的節奏（真實秒數） */
+  deviceTempo?: DeviceTempo;
   coach?: CoachFeedback;
   coachedAt?: number;
 }

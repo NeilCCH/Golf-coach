@@ -25,8 +25,9 @@ import { simLinkLines } from "../speed/simLink";
 import { ruleCoach } from "../coach/rules";
 import { buildSharePrompt, jpegFile } from "../coach/share";
 import { shiftText } from "../analysis/units";
+import { effectiveTempo, MIN_PAIRS, tempoCorrection, tempoSourceLine, validDeviceTempo, withEffectiveTempo, type EffectiveTempo } from "../analysis/tempo";
 import { estimateSpeed, linkableSessions, TORSO_METERS, type SpeedEstimate } from "../speed/estimate";
-import type { SimLink } from "../types";
+import type { DeviceTempo, SimLink } from "../types";
 
 interface Props {
   shot: ShotRecord;
@@ -116,7 +117,8 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
     }
   };
 
-  const coachLines = () => [...simLinkLines(shot.simLink), ...backgroundLines(playerBackground(simSessions, videoShots))];
+  const tempo = effectiveTempo(shot, videoShots);
+  const coachLines = () => [...tempoSourceLine(tempo), ...simLinkLines(shot.simLink), ...backgroundLines(playerBackground(simSessions, videoShots))];
 
   /** 關鍵畫格（依設定決定要不要附） */
   const keyframesFor = async (metrics: SwingMetrics): Promise<Keyframe[]> => {
@@ -175,6 +177,8 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
   };
 
   const metrics = shot.metrics;
+  /** 給教練的數據：節奏換成最可信的一組（自填設備 → 校正後影片 → 影片） */
+  const coachMetrics = metrics && withEffectiveTempo(metrics, tempo);
 
   return (
     <div class="page">
@@ -260,7 +264,11 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
         <p class="issue">分析方法已更新（上桿／下桿時間判斷更準、加入桿速估計），請按上方「重新分析」。</p>
       )}
 
-      {metrics && <MetricsCard metrics={metrics} onSeek={seek} />}
+      {metrics && <MetricsCard metrics={metrics} tempo={tempo} onSeek={seek} />}
+
+      {metrics && hasSwing(metrics) && (
+        <DeviceTempoCard shot={shot} videoShots={videoShots} onSave={(deviceTempo) => void actions.update({ ...shot, deviceTempo })} />
+      )}
 
       {metrics && hasSwing(metrics) && (
         <SpeedCard
@@ -271,7 +279,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
         />
       )}
 
-      {metrics && <CoachCard feedback={ruleCoach(shot.setup, metrics, shot.simLink)} badge="本機規則判斷・離線" />}
+      {coachMetrics && <CoachCard feedback={ruleCoach(shot.setup, coachMetrics, shot.simLink)} badge="本機規則判斷・離線" />}
 
       {metrics && shot.coach && <CoachCard feedback={shot.coach} badge="AI 教練判斷" />}
 
@@ -282,10 +290,10 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
             把這一球的數據{sendFrames ? "和 4 張關鍵畫格" : ""}丟給你自己的 Claude、ChatGPT 或 Gemini App，用你原本的訂閱，不用 API Key。
           </p>
           <div class="grid2">
-            <button type="button" class="button primary" disabled={sharing || !blob} onClick={() => sharePrompt(metrics)}>
+            <button type="button" class="button primary" disabled={sharing || !blob} onClick={() => sharePrompt(coachMetrics!)}>
               {sharing ? "準備中…" : "分享給我的 AI"}
             </button>
-            <button type="button" class="button" onClick={() => copyPrompt(metrics)}>
+            <button type="button" class="button" onClick={() => copyPrompt(coachMetrics!)}>
               {copiedPrompt ? "已複製" : "只複製提問文字"}
             </button>
           </div>
@@ -294,7 +302,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
               <p class="progress" role="status">AI 教練判斷中，約需 10–60 秒…</p>
             ) : (
               <>
-                <button type="button" class="button" onClick={() => askCoach(metrics)}>
+                <button type="button" class="button" onClick={() => askCoach(coachMetrics!)}>
                   {shot.coach ? "在 App 內請 Claude 重新判斷" : "在 App 內請 Claude 判斷"}
                 </button>
                 <p class="muted tiny">使用你在「設定」填的 API Key，結果會存在這支影片。</p>
@@ -309,7 +317,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
   );
 }
 
-function MetricsCard({ metrics, onSeek }: { metrics: SwingMetrics; onSeek: (t: number) => void }) {
+function MetricsCard({ metrics, tempo, onSeek }: { metrics: SwingMetrics; tempo?: EffectiveTempo; onSeek: (t: number) => void }) {
   const phases: [string, number | undefined][] = [
     ["準備", metrics.phases.address],
     ["上桿頂點", metrics.phases.top],
@@ -329,9 +337,17 @@ function MetricsCard({ metrics, onSeek }: { metrics: SwingMetrics; onSeek: (t: n
         ))}
       </div>
       <dl class="metrics">
-        <dt>上桿時間</dt><dd>{fmt(metrics.backswingSeconds, (v) => `${v.toFixed(2)} 秒`)}</dd>
-        <dt>下桿時間</dt><dd>{fmt(metrics.downswingSeconds, (v) => `${v.toFixed(2)} 秒`)}</dd>
-        <dt>節奏比</dt><dd>{fmt(metrics.tempoRatio, (v) => `${v.toFixed(1)} : 1`)}</dd>
+        <dt>上桿時間</dt><dd>{fmt(tempo?.backswing ?? metrics.backswingSeconds, (v) => `${v.toFixed(2)} 秒`)}</dd>
+        <dt>下桿時間</dt><dd>{fmt(tempo?.downswing ?? metrics.downswingSeconds, (v) => `${v.toFixed(2)} 秒`)}</dd>
+        <dt>節奏比</dt><dd>{fmt(tempo?.ratio ?? metrics.tempoRatio, (v) => `${v.toFixed(1)} : 1`)}</dd>
+        {tempo && tempo.source !== "video" && (
+          <>
+            <dt class="tempo-src">{tempo.source === "device" ? "節奏來源：自填設備數據" : `已依 ${tempo.pairs} 球設備數據校正`}</dt>
+            <dd class="tempo-src">
+              影片量到 {fmt(metrics.backswingSeconds, (v) => v.toFixed(2))} / {fmt(metrics.downswingSeconds, (v) => v.toFixed(2))} 秒
+            </dd>
+          </>
+        )}
         <dt>軀幹角度（準備→擊球）</dt>
         <dd>{fmt(metrics.torsoTiltAddress, (a) => (metrics.torsoTiltImpact === undefined ? `${a.toFixed(0)}°` : `${a.toFixed(0)}° → ${metrics.torsoTiltImpact.toFixed(0)}°`))}</dd>
         <dt>頭部位移（準備→擊球）</dt>
@@ -342,6 +358,74 @@ function MetricsCard({ metrics, onSeek }: { metrics: SwingMetrics; onSeek: (t: n
         <p key={issue} class="issue">{issue}</p>
       ))}
       <p class="muted tiny">數據來源：手機本機姿勢偵測（2D）。桿面角、桿頭路徑與球路需另外由模擬器或球路追蹤取得。</p>
+    </section>
+  );
+}
+
+/** 自填設備數據：其他設備量到的上桿／下桿秒數，比影片準，也用來校正影片 */
+function DeviceTempoCard({ shot, videoShots, onSave }: {
+  shot: ShotRecord;
+  videoShots: ShotRecord[];
+  onSave: (t: DeviceTempo | undefined) => void;
+}) {
+  const saved = shot.deviceTempo;
+  const [editing, setEditing] = useState(false);
+  const [back, setBack] = useState(saved ? String(saved.backswing) : "");
+  const [down, setDown] = useState(saved ? String(saved.downswing) : "");
+  const correction = tempoCorrection(videoShots);
+  const pairs = videoShots.filter(
+    (s) => validDeviceTempo(s.deviceTempo) && s.metrics?.backswingSeconds !== undefined && (s.metrics.analyzerVersion ?? 1) === ANALYZER_VERSION,
+  ).length;
+  const num = (v: string) => {
+    const n = Number(v.replace(",", "."));
+    return v.trim() && Number.isFinite(n) && n > 0 ? n : undefined;
+  };
+  const b = num(back);
+  const d = num(down);
+
+  return (
+    <section class="card device-tempo">
+      <div class="row">
+        <h2>自填設備數據</h2>
+        {saved && !editing && (
+          <button type="button" class="link push" onClick={() => setEditing(true)}>修改</button>
+        )}
+      </div>
+      {saved && !editing ? (
+        <p class="small">上桿 {saved.backswing.toFixed(2)} 秒・下桿 {saved.downswing.toFixed(2)} 秒・節奏 {(saved.backswing / saved.downswing).toFixed(1)} : 1</p>
+      ) : (
+        <>
+          <p class="muted small">有其他設備（手錶、揮桿感測器）量到這一球的節奏，可以填在這裡；比影片準，會優先使用。</p>
+          <div class="grid2">
+            <label>
+              上桿（秒）
+              <input type="number" inputMode="decimal" step="0.01" placeholder="例：0.93" value={back} onInput={(e) => setBack(e.currentTarget.value)} />
+            </label>
+            <label>
+              下桿（秒）
+              <input type="number" inputMode="decimal" step="0.01" placeholder="例：0.34" value={down} onInput={(e) => setDown(e.currentTarget.value)} />
+            </label>
+          </div>
+          <div class="grid2">
+            {saved ? (
+              <button type="button" class="button small-button" onClick={() => { onSave(undefined); setBack(""); setDown(""); setEditing(false); }}>清除</button>
+            ) : <span />}
+            <button
+              type="button"
+              class="button primary small-button"
+              disabled={b === undefined || d === undefined}
+              onClick={() => { onSave({ backswing: b!, downswing: d! }); setEditing(false); }}
+            >
+              儲存
+            </button>
+          </div>
+        </>
+      )}
+      <p class="muted tiny">
+        {correction
+          ? `已有 ${correction.n} 球對照：影片上桿平均${correction.backswing >= 0 ? "少算" : "多算"} ${Math.abs(correction.backswing).toFixed(2)} 秒、下桿${correction.downswing >= 0 ? "少算" : "多算"} ${Math.abs(correction.downswing).toFixed(2)} 秒，沒有自填的影片會自動校正。`
+          : `累積 ${MIN_PAIRS} 球「影片＋設備數據」後，會自動校正其他影片的節奏（目前 ${pairs} 球）。`}
+      </p>
     </section>
   );
 }

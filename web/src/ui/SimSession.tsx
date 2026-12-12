@@ -1,3 +1,4 @@
+import { effectiveTempo } from "../analysis/tempo";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { CoachError } from "../coach/client";
 import { imageFileToJpegBase64, readSimulatorPhotos, requestSimCoach } from "../sim/coach";
@@ -129,7 +130,10 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
-  const tempoVideos = videoShots.filter((s) => s.metrics?.backswingSeconds && s.metrics.downswingSeconds);
+  // 影片的節奏優先用自填設備數據，其次是依設備校正後的影片數字
+  const tempoVideos = videoShots
+    .map((s) => ({ shot: s, tempo: effectiveTempo(s, videoShots) }))
+    .filter((v): v is { shot: ShotRecord; tempo: NonNullable<typeof v.tempo> } => !!v.tempo);
   const shotsShown = session.shots.map(withDerived);
 
   return (
@@ -290,17 +294,15 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
             <select
               value=""
               onChange={(e) => {
-                const shot = tempoVideos.find((s) => s.id === e.currentTarget.value);
-                if (shot?.metrics?.backswingSeconds && shot.metrics.downswingSeconds) {
-                  void update({ tempo: { backswing: shot.metrics.backswingSeconds, downswing: shot.metrics.downswingSeconds, source: "video" } });
-                }
+                const v = tempoVideos.find((x) => x.shot.id === e.currentTarget.value);
+                if (v) void update({ tempo: { backswing: v.tempo.backswing, downswing: v.tempo.downswing, source: "video" } });
               }}
             >
               <option value="">選一支已分析的影片…</option>
-              {tempoVideos.map((s) => (
+              {tempoVideos.map(({ shot: s, tempo: t }) => (
                 <option key={s.id} value={s.id}>
                   {s.setup.club}・{new Date(s.createdAt).toLocaleDateString("zh-TW", { month: "numeric", day: "numeric" })}・
-                  {s.metrics!.backswingSeconds!.toFixed(2)} / {s.metrics!.downswingSeconds!.toFixed(2)} 秒
+                  {t.backswing.toFixed(2)} / {t.downswing.toFixed(2)} 秒{t.source === "device" ? "（設備）" : t.source === "corrected" ? "（已校正）" : ""}
                 </option>
               ))}
             </select>

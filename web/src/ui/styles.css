@@ -231,3 +231,8 @@ select, input:not([type]), input[type="password"], input[type="text"], input[typ
 
 .ask-ai { display: flex; flex-direction: column; gap: 10px; }
 .ask-ai h2 { margin: 0; }
+
+.device-tempo { display: flex; flex-direction: column; gap: 8px; }
+.device-tempo h2 { margin: 0; }
+.device-tempo label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.metrics .tempo-src { font-size: 12px; color: var(--muted); }
