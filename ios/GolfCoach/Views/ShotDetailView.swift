@@ -13,6 +13,9 @@ struct ShotDetailView: View {
     @State private var player = AVPlayer()
     @State private var rate: Float = 0.25
     @State private var errorMessage: String?
+    @State private var preparingShare = false
+    @State private var copiedPrompt = false
+    @State private var shareItems: ShareItems?
 
     private var shot: ShotRecord? { store.shot(id: shotID) }
 
@@ -32,6 +35,7 @@ struct ShotDetailView: View {
             }
         }
         .onDisappear { player.pause() }
+        .sheet(item: $shareItems) { ActivityView(items: $0.items) }
         .alert("發生問題", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("好", role: .cancel) {}
         } message: {
@@ -66,6 +70,11 @@ struct ShotDetailView: View {
                 }
 
                 if let metrics = shot.metrics {
+                    if (metrics.analyzerVersion ?? 1) < SwingAnalyzer.version && !store.analyzing.contains(shot.id) {
+                        Label("分析方法已更新（修正上桿／下桿時間判斷、加入桿速估計），請按上方「重新分析」。",
+                              systemImage: "arrow.clockwise")
+                            .font(.footnote).foregroundStyle(Theme.amber)
+                    }
                     MetricsCard(metrics: metrics) { time in seek(to: time) }
 
                     if metrics.hasSwing {
@@ -117,28 +126,87 @@ struct ShotDetailView: View {
 
     @ViewBuilder
     private func coachSection(_ shot: ShotRecord, metrics: SwingMetrics) -> some View {
+        CoachCard(feedback: RuleCoach.feedback(setup: shot.setup, metrics: metrics, simLink: shot.simLink),
+                  badge: "本機規則判斷・離線")
+
         if let coach = shot.coach {
-            CoachCard(feedback: coach)
+            CoachCard(feedback: coach, badge: "AI 教練判斷")
         }
-        if store.coaching.contains(shot.id) {
-            HStack(spacing: 12) {
-                ProgressView()
-                Text("AI 教練判斷中，約需 10–60 秒…").font(.subheadline)
+
+        if metrics.hasSwing {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("問 AI 教練").font(.headline)
+                Text("把這一球的數據\(sendFrames ? "和 4 張關鍵畫格" : "")丟給你自己的 Claude、ChatGPT 或 Gemini App，用你原本的訂閱，不用 API Key。")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button {
+                        Task { await prepareShare(shot, metrics: metrics) }
+                    } label: {
+                        Label(preparingShare ? "準備中…" : "分享給我的 AI", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(preparingShare)
+                    Button {
+                        UIPasteboard.general.string = shareText(shot, metrics: metrics, frameCount: 0)
+                        copiedPrompt = true
+                    } label: {
+                        Label(copiedPrompt ? "已複製" : "複製文字", systemImage: "doc.on.doc")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                if hasAPIKey {
+                    if store.coaching.contains(shot.id) {
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text("AI 教練判斷中，約需 10–60 秒…").font(.subheadline)
+                        }
+                    } else {
+                        Button {
+                            Task { await runCoach() }
+                        } label: {
+                            Label(shot.coach == nil ? "在 App 內請 Claude 判斷" : "在 App 內請 Claude 重新判斷", systemImage: "sparkles")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        Text("使用你在「設定」填的 API Key，結果會存在這支影片。")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("選配：在「設定」填 Claude API Key，就能直接在 App 內判斷並保存結果。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
-        } else if metrics.hasSwing {
-            Button {
-                Task { await runCoach() }
-            } label: {
-                Label(shot.coach == nil ? "請 AI 教練判斷" : "請 AI 教練重新判斷", systemImage: "sparkles")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.bordered)
-            Text(sendFrames ? "會傳送 4 張關鍵畫格與分析數據給 Claude。可在「設定」改成只傳數據。"
-                            : "只傳送分析數據，不傳畫格。")
-                .font(.caption).foregroundStyle(.secondary)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
         }
+    }
+
+    private var hasAPIKey: Bool { !KeychainStore.loadAPIKey().isEmpty }
+
+    private func shareText(_ shot: ShotRecord, metrics: SwingMetrics, frameCount: Int) -> String {
+        SharePrompt.text(setup: shot.setup, metrics: metrics, playbackSpeed: shot.playbackSpeed, frameCount: frameCount,
+                         equipment: bag.club(for: shot.setup.club),
+                         background: PlayerBackground.current(profile: profileStore.profile, sims: sims.sessions, videos: store.shots),
+                         simLink: shot.simLink)
+    }
+
+    /// 文字＋畫格一起丟到分享選單；很多 App 收圖時會丟掉文字，所以也先複製到剪貼簿
+    private func prepareShare(_ shot: ShotRecord, metrics: SwingMetrics) async {
+        preparingShare = true
+        defer { preparingShare = false }
+        var images: [UIImage] = []
+        if sendFrames {
+            let times = [metrics.phases.address, metrics.phases.top, metrics.phases.impact, metrics.phases.finish].compactMap { $0 }
+            if let jpegs = try? await KeyframeExtractor.jpegs(from: store.videoURL(for: shot), times: times) {
+                images = jpegs.compactMap { UIImage(data: $0) }
+            }
+        }
+        let text = shareText(shot, metrics: metrics, frameCount: images.count)
+        UIPasteboard.general.string = text
+        shareItems = ShareItems(items: [text] + images)
     }
 
     private func runAnalysis() async {
@@ -269,15 +337,30 @@ struct MetricsCard: View {
     }
 }
 
+/// 分享選單要分享的東西（文字＋圖片）
+struct ShareItems: Identifiable {
+    let id = UUID()
+    let items: [Any]
+}
+
+struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
 struct CoachCard: View {
     let feedback: CoachFeedback
+    var badge = "AI 教練判斷"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("主要現象").font(.caption.weight(.bold)).foregroundStyle(Theme.amber)
                 Spacer()
-                Text("AI 教練判斷")
+                Text(badge)
                     .font(.caption2.weight(.bold))
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Color.primary, in: Capsule())

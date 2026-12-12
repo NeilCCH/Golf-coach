@@ -19,6 +19,7 @@ struct SimSessionView: View {
     @State private var errorMessage: String?
     @State private var editingShot: SimShot?
     @State private var copied = false
+    @State private var copiedAsk = false
     @State private var confirmDelete = false
 
     private static let summaryFields: [SimField] = [.carry, .ballSpeed, .smash, .launchV, .spin, .launchH, .spinAxis]
@@ -32,6 +33,8 @@ struct SimSessionView: View {
     }
 
     /// 數據有變動時，舊的 AI 教練回饋就不再對應，一併清掉
+    private var hasAPIKey: Bool { !KeychainStore.loadAPIKey().isEmpty }
+
     private func update(clearCoach: Bool = true, _ change: (inout SimSession) -> Void) {
         guard var s = sims.session(id: sessionID) else { return }
         change(&s)
@@ -76,16 +79,18 @@ struct SimSessionView: View {
                 PhotosPicker(selection: $photoItems, maxSelectionCount: 6, matching: .images) {
                     Label(reading ? "AI 讀取中…" : "選模擬器截圖／照片", systemImage: "photo.on.rectangle")
                 }
-                .disabled(reading)
+                .disabled(reading || !hasAPIKey)
                 Button { showCamera = true } label: { Label("拍模擬器螢幕", systemImage: "camera") }
-                    .disabled(reading || !UIImagePickerController.isSourceTypeAvailable(.camera))
+                    .disabled(reading || !hasAPIKey || !UIImagePickerController.isSourceTypeAvailable(.camera))
                 Button { editingShot = SimShot() } label: { Label("手動輸入一球", systemImage: "square.and.pencil") }
                 if reading { ProgressView() }
                 if let readNotes { Text(readNotes).font(.footnote).foregroundStyle(Theme.brand) }
             } header: {
                 Text("加入數據")
             } footer: {
-                Text("拍模擬器結果畫面，AI 會把數字讀出來；一次可選多張。讀完請對照螢幕檢查，方向統一為 L（左）／R（右）。")
+                Text(hasAPIKey
+                     ? "拍模擬器結果畫面，AI 會把數字讀出來；一次可選多張。讀完請對照螢幕檢查，方向統一為 L（左）／R（右）。"
+                     : "拍螢幕讀數字需要在「設定」填 Claude API Key（選配）；沒有的話請用手動輸入，方向統一為 L（左）／R（右）。")
             }
 
             if !session.shots.isEmpty {
@@ -184,22 +189,40 @@ struct SimSessionView: View {
                     if session.equipment == nil { Text("到「球友檔案 › 我的球袋」填這支桿的型號、桿身與可調參數，球具建議會更準。") }
                 }
 
-                Section("AI 教練") {
+                Section {
                     if let coach = session.coach {
                         SimCoachCard(feedback: coach)
                     } else {
                         Text("把數據、理想區間、上面的診斷、節奏、球具和你的球友檔案一起交給 AI 教練，給出練習優先順序與球具建議。")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
-                    Button {
-                        Task { await askCoach() }
-                    } label: {
-                        HStack {
-                            if coaching { ProgressView().padding(.trailing, 4) }
-                            Text(coaching ? "AI 教練分析中…" : session.coach == nil ? "請 AI 教練判斷" : "重新請 AI 教練判斷")
-                        }
+                    let ask = SharePrompt.simAsk + "\n\n" + SimReport.markdown(session, analysis, profile: profileStore.profile?.lines ?? [])
+                    ShareLink(item: ask, subject: Text("\(session.club) 模擬器數據")) {
+                        Label("分享給我的 AI（Claude、ChatGPT、Gemini）", systemImage: "square.and.arrow.up")
                     }
-                    .disabled(coaching)
+                    Button {
+                        UIPasteboard.general.string = ask
+                        copiedAsk = true
+                    } label: {
+                        Label(copiedAsk ? "已複製" : "複製提問文字", systemImage: "doc.on.doc")
+                    }
+                    if hasAPIKey {
+                        Button {
+                            Task { await askCoach() }
+                        } label: {
+                            HStack {
+                                if coaching { ProgressView().padding(.trailing, 4) }
+                                Text(coaching ? "AI 教練分析中…" : session.coach == nil ? "在 App 內請 Claude 判斷" : "在 App 內請 Claude 重新判斷")
+                            }
+                        }
+                        .disabled(coaching)
+                    }
+                } header: {
+                    Text("AI 教練")
+                } footer: {
+                    Text(hasAPIKey
+                         ? "上面的診斷是本機規則算的，離線也能看。也可以分享給你自己的 AI App，不用 API Key。"
+                         : "上面的診斷是本機規則算的，離線也能看。選配：在「設定」填 Claude API Key，就能直接在 App 內判斷並保存結果。")
                 }
 
                 Section {

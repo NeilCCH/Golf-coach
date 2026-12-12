@@ -57,6 +57,8 @@ struct SwingMetrics: Codable, Equatable {
     var handSpeed: Double?
     /// 頂點到擊球之間的取樣格數，越多手速越準
     var downswingFrames: Int?
+    /// 分析方法版本；比 SwingAnalyzer.version 舊就提示重新分析
+    var analyzerVersion: Int?
     var validFrameRatio: Double = 0
     var analyzedFrameCount: Int = 0
     var issues: [String] = []
@@ -67,6 +69,8 @@ struct SwingMetrics: Codable, Equatable {
 // MARK: - 揮桿分析
 
 enum SwingAnalyzer {
+    /// 2＝修正手出框、起始畫格的階段判斷並加入手速
+    static let version = 2
     static let minConfidence = 0.3
     /// 手腕高於這個高度（畫面上緣附近）時，即使可信度低也保留
     static let topEdge = 0.97
@@ -90,6 +94,7 @@ enum SwingAnalyzer {
     /// - Parameter timeScale: 真實秒數 = 影片秒數 × timeScale
     static func analyze(_ sequence: PoseSequence, timeScale: Double = 1) -> SwingMetrics {
         var metrics = SwingMetrics()
+        metrics.analyzerVersion = version
         let ar = sequence.aspectRatio > 0 ? sequence.aspectRatio : 1
         let scale = timeScale > 0 ? timeScale : 1
         metrics.analyzedFrameCount = sequence.frames.count
