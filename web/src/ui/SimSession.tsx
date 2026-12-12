@@ -20,6 +20,15 @@ interface Props {
 
 const SUMMARY_FIELDS: SimField[] = ["carry", "ballSpeed", "smash", "launchV", "spin", "launchH", "spinAxis"];
 
+/** 貼給其他 AI 時放在報告前面的提問 */
+const SIM_ASK = `請你當我的高爾夫教練。以下是我在模擬器打的一組球、App 用規則算出的初步診斷、我的球具與球友背景。
+請用繁體中文、直接具體地回答：
+1. 最該先處理的問題，依優先順序最多 3 個，每個說明數據依據
+2. 每個問題下一次練習就能做的練習：球數、動作提示、複測看哪個數字
+3. 球具建議：只提我這支桿做得到的調整（看「能怎麼調」），說明什麼情況才調
+4. 暫時不要做的事
+5. 數據不足、看不出來的地方`;
+
 export function SimSession({ session, videoShots, allSessions, onChange, onDelete }: Props) {
   const photoInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<SimShot>();
@@ -94,6 +103,23 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
     } else {
       void copyReport();
     }
+  };
+  const [copiedAsk, setCopiedAsk] = useState(false);
+  const askText = () => `${SIM_ASK}\n\n${report()}`;
+  const copyAsk = async () => {
+    try {
+      await navigator.clipboard.writeText(askText());
+      setCopiedAsk(true);
+      setTimeout(() => setCopiedAsk(false), 2500);
+    } catch {
+      setError("無法複製，請改用「分享給我的 AI」。");
+    }
+  };
+  const askMyAi = async () => {
+    const text = askText();
+    await navigator.clipboard.writeText(text).catch(() => undefined);
+    if (navigator.share) await navigator.share({ title: `${session.club} 模擬器數據`, text }).catch(() => undefined);
+    else setError("提問文字已複製，請貼到你的 AI App。");
   };
   const downloadReport = () => {
     const a = document.createElement("a");
@@ -170,13 +196,17 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
       <section class="card">
         <h2>加入數據</h2>
         <div class="grid2">
-          <button type="button" class="button primary" disabled={reading} onClick={() => photoInput.current?.click()}>
+          <button type="button" class="button primary" disabled={reading || !settings.apiKey} onClick={() => photoInput.current?.click()}>
             {reading ? "AI 讀取中…" : "拍螢幕／選截圖"}
           </button>
           <button type="button" class="button" onClick={() => setEditing({ id: crypto.randomUUID() })}>手動輸入一球</button>
         </div>
         <input ref={photoInput} type="file" accept="image/*" multiple hidden onChange={readPhotos} />
-        <p class="muted small">拍模擬器結果畫面，AI 會把數字讀出來；一次可選多張。讀完請對照螢幕檢查，方向統一為 L（左）／R（右）。</p>
+        <p class="muted small">
+          {settings.apiKey
+            ? "拍模擬器結果畫面，AI 會把數字讀出來；一次可選多張。讀完請對照螢幕檢查，方向統一為 L（左）／R（右）。"
+            : "拍螢幕讀數字需要在「設定」填 Claude API Key（選配）；沒有的話請用手動輸入，方向統一為 L（左）／R（右）。"}
+        </p>
         {readNotes && <p class="notice small" role="status">{readNotes}</p>}
       </section>
 
@@ -344,9 +374,18 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
             {session.coach ? <SimCoachView session={session} /> : (
               <p class="muted small">把數據、理想區間、上面的診斷、節奏和球具一起交給 AI 教練，給出練習優先順序與球具建議。</p>
             )}
-            <button type="button" class="button primary" disabled={coaching} onClick={askCoach}>
-              {coaching ? "AI 教練分析中…" : session.coach ? "重新請 AI 教練判斷" : "請 AI 教練判斷"}
-            </button>
+            <div class="grid2">
+              <button type="button" class="button primary" onClick={askMyAi}>分享給我的 AI</button>
+              <button type="button" class="button" onClick={copyAsk}>{copiedAsk ? "已複製" : "複製提問文字"}</button>
+            </div>
+            <p class="muted tiny">用你自己的 Claude、ChatGPT 或 Gemini App 問，不用 API Key。上面的診斷是本機規則算的，離線也能看。</p>
+            {settings.apiKey ? (
+              <button type="button" class="button" disabled={coaching} onClick={askCoach}>
+                {coaching ? "AI 教練分析中…" : session.coach ? "在 App 內請 Claude 重新判斷" : "在 App 內請 Claude 判斷"}
+              </button>
+            ) : (
+              <p class="muted tiny">選配：在「設定」填 Claude API Key，就能直接在 App 內判斷並保存結果。</p>
+            )}
           </section>
 
           <section class="card">

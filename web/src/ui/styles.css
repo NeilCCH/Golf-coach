@@ -228,3 +228,6 @@ select, input:not([type]), input[type="password"], input[type="text"], input[typ
 .sim-pick { max-height: 200px; overflow-y: auto; }
 .manual-link input { flex: 1; min-width: 0; width: 100%; }
 .small-button { min-height: 40px; font-size: 14px; }
+
+.ask-ai { display: flex; flex-direction: column; gap: 10px; }
+.ask-ai h2 { margin: 0; }

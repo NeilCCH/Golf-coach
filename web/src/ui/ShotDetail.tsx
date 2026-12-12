@@ -22,6 +22,8 @@ import { playerBackground } from "../profile/background";
 import { activeShots, formatValue, SIM_FIELDS, withDerived, type SimSession } from "../sim/types";
 import { ShotEditor } from "./SimSession";
 import { simLinkLines } from "../speed/simLink";
+import { ruleCoach } from "../coach/rules";
+import { buildSharePrompt, jpegFile } from "../coach/share";
 import { estimateSpeed, linkableSessions, type SpeedEstimate } from "../speed/estimate";
 import type { SimLink } from "../types";
 
@@ -103,26 +105,62 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
     setError(undefined);
     setCoaching(true);
     try {
-      let keyframes: Keyframe[] = [];
-      if (sendFrames) {
-        const wanted = [
-          ["準備", metrics.phases.address],
-          ["上桿頂點", metrics.phases.top],
-          ["擊球附近", metrics.phases.impact],
-          ["收桿", metrics.phases.finish],
-        ].filter((p): p is [string, number] => p[1] !== undefined);
-        const jpegs = await extractKeyframes(blob, wanted.map((p) => p[1]));
-        keyframes = wanted.map(([label, videoTime], i) => ({ label, videoTime, jpegBase64: jpegs[i] }));
-      }
-      const coach = await requestCoachFeedback(
-        settings.apiKey, shot.setup, metrics, shot.playbackSpeed, keyframes,
-        [...simLinkLines(shot.simLink), ...backgroundLines(playerBackground(simSessions, videoShots))],
-      );
+      const keyframes = await keyframesFor(metrics);
+      const coach = await requestCoachFeedback(settings.apiKey, shot.setup, metrics, shot.playbackSpeed, keyframes, coachLines());
       await actions.update({ ...shot, coach, coachedAt: Date.now() });
     } catch (e) {
       setError(e instanceof Error ? e.message : "AI 教練判斷失敗。");
     } finally {
       setCoaching(false);
+    }
+  };
+
+  const coachLines = () => [...simLinkLines(shot.simLink), ...backgroundLines(playerBackground(simSessions, videoShots))];
+
+  /** 關鍵畫格（依設定決定要不要附） */
+  const keyframesFor = async (metrics: SwingMetrics): Promise<Keyframe[]> => {
+    if (!blob || !sendFrames) return [];
+    const wanted = [
+      ["準備", metrics.phases.address],
+      ["上桿頂點", metrics.phases.top],
+      ["擊球附近", metrics.phases.impact],
+      ["收桿", metrics.phases.finish],
+    ].filter((p): p is [string, number] => p[1] !== undefined);
+    const jpegs = await extractKeyframes(blob, wanted.map((p) => p[1]));
+    return wanted.map(([label, videoTime], i) => ({ label, videoTime, jpegBase64: jpegs[i] }));
+  };
+
+  const [sharing, setSharing] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  const copyPrompt = async (metrics: SwingMetrics) => {
+    try {
+      await navigator.clipboard.writeText(buildSharePrompt(shot.setup, metrics, shot.playbackSpeed, 0, coachLines()));
+      setCopiedPrompt(true);
+      setTimeout(() => setCopiedPrompt(false), 2500);
+    } catch {
+      setError("無法複製，請改用「分享給我的 AI」。");
+    }
+  };
+
+  /** 文字＋畫格一起丟到分享選單；很多 App 收圖時會丟掉文字，所以也先複製到剪貼簿 */
+  const sharePrompt = async (metrics: SwingMetrics) => {
+    setError(undefined);
+    setSharing(true);
+    try {
+      const frames = await keyframesFor(metrics);
+      const text = buildSharePrompt(shot.setup, metrics, shot.playbackSpeed, frames.length, coachLines());
+      await navigator.clipboard.writeText(text).catch(() => undefined);
+      const files = frames.map((f, i) => jpegFile(f.jpegBase64, `${i + 1}-${f.label}.jpg`));
+      if (navigator.share && (files.length === 0 || navigator.canShare?.({ files }))) {
+        await navigator.share(files.length ? { text, files } : { text }).catch(() => undefined);
+      } else {
+        setError("這個瀏覽器不能直接分享，提問文字已複製，請貼到你的 AI App。");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "分享失敗。");
+    } finally {
+      setSharing(false);
     }
   };
 
@@ -232,21 +270,39 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
         />
       )}
 
-      {metrics && shot.coach && <CoachCard feedback={shot.coach} />}
+      {metrics && <CoachCard feedback={ruleCoach(shot.setup, metrics, shot.simLink)} badge="本機規則判斷・離線" />}
+
+      {metrics && shot.coach && <CoachCard feedback={shot.coach} badge="AI 教練判斷" />}
 
       {metrics && hasSwing(metrics) && (
-        coaching ? (
-          <p class="progress" role="status">AI 教練判斷中，約需 10–60 秒…</p>
-        ) : (
-          <>
-            <button type="button" class="button" onClick={() => askCoach(metrics)}>
-              {shot.coach ? "請 AI 教練重新判斷" : "請 AI 教練判斷"}
+        <section class="card ask-ai">
+          <h2>問 AI 教練</h2>
+          <p class="muted small">
+            把這一球的數據{sendFrames ? "和 4 張關鍵畫格" : ""}丟給你自己的 Claude、ChatGPT 或 Gemini App，用你原本的訂閱，不用 API Key。
+          </p>
+          <div class="grid2">
+            <button type="button" class="button primary" disabled={sharing || !blob} onClick={() => sharePrompt(metrics)}>
+              {sharing ? "準備中…" : "分享給我的 AI"}
             </button>
-            <p class="muted small">
-              {sendFrames ? "會傳送 4 張關鍵畫格與分析數據給 Claude。可在「設定」改成只傳數據。" : "只傳送分析數據，不傳畫格。"}
-            </p>
-          </>
-        )
+            <button type="button" class="button" onClick={() => copyPrompt(metrics)}>
+              {copiedPrompt ? "已複製" : "只複製提問文字"}
+            </button>
+          </div>
+          {settings.apiKey ? (
+            coaching ? (
+              <p class="progress" role="status">AI 教練判斷中，約需 10–60 秒…</p>
+            ) : (
+              <>
+                <button type="button" class="button" onClick={() => askCoach(metrics)}>
+                  {shot.coach ? "在 App 內請 Claude 重新判斷" : "在 App 內請 Claude 判斷"}
+                </button>
+                <p class="muted tiny">使用你在「設定」填的 API Key，結果會存在這支影片。</p>
+              </>
+            )
+          ) : (
+            <p class="muted tiny">選配：在「設定」填 Claude API Key，就能直接在 App 內判斷並保存結果。</p>
+          )}
+        </section>
       )}
     </div>
   );
@@ -461,12 +517,12 @@ function SimLinkData({ link }: { link: SimLink }) {
 
 const confidenceLabel = { high: "判斷信心：高", medium: "判斷信心：中", low: "判斷信心：低" };
 
-function CoachCard({ feedback }: { feedback: CoachFeedback }) {
+function CoachCard({ feedback, badge }: { feedback: CoachFeedback; badge: string }) {
   return (
     <section class="card coach">
       <div class="row">
         <span class="eyebrow">主要現象</span>
-        <span class="badge push">AI 教練判斷</span>
+        <span class="badge push">{badge}</span>
       </div>
       <h2 class="headline">{feedback.headline}</h2>
       <ul class="evidence">
