@@ -85,10 +85,15 @@ export interface SwingMetrics {
   handSpeed?: number;
   /** 頂點到擊球之間的取樣格數，越多手速越準 */
   downswingFrames?: number;
+  /** 分析方法版本；比 ANALYZER_VERSION 舊就提示重新分析 */
+  analyzerVersion?: number;
   validFrameRatio: number;
   analyzedFrameCount: number;
   issues: string[];
 }
+
+/** 揮桿分析方法版本：2＝修正手出框、起始畫格的階段判斷並加入手速 */
+export const ANALYZER_VERSION = 2;
 
 export function hasSwing(m: SwingMetrics): boolean {
   return m.phases.top !== undefined && m.phases.impact !== undefined;

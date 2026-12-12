@@ -1,4 +1,4 @@
-import type { JointName, JointPoint, PoseFrame, PoseSequence, SwingMetrics } from "../types";
+import { ANALYZER_VERSION, type JointName, type JointPoint, type PoseFrame, type PoseSequence, type SwingMetrics } from "../types";
 
 const MIN_CONFIDENCE = 0.3;
 /** 手腕高於這個高度（畫面上緣附近或之外）時，即使可信度低也保留 */
@@ -32,6 +32,7 @@ export function analyzeSwing(sequence: PoseSequence, timeScale = 1): SwingMetric
     phases: {},
     validFrameRatio: 0,
     analyzedFrameCount: sequence.frames.length,
+    analyzerVersion: ANALYZER_VERSION,
     issues: [],
   };
   const ar = sequence.aspectRatio > 0 ? sequence.aspectRatio : 1;

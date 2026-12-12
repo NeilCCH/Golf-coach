@@ -5,6 +5,10 @@ import { VitePWA } from "vite-plugin-pwa";
 export default defineConfig({
   // 部署在 GitHub Pages 子路徑時用 BASE_PATH 指定，例如 /Golf-coach/
   base: process.env.BASE_PATH ?? "/",
+  define: {
+    // 設定頁顯示的版本時間，方便確認手機上是不是新版
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+  },
   plugins: [
     preact(),
     VitePWA({

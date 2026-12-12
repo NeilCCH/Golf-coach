@@ -5,6 +5,7 @@ import { analyzeSwing } from "../analysis/swingAnalyzer";
 import { requestCoachFeedback, type Keyframe } from "../coach/client";
 import { getVideo, settings } from "../storage/db";
 import {
+  ANALYZER_VERSION,
   cameraAngleLabel,
   handednessLabel,
   hasSwing,
@@ -214,6 +215,10 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
         <button type="button" class="button primary" onClick={analyze} disabled={!blob}>
           {metrics ? "重新分析" : "分析揮桿"}
         </button>
+      )}
+
+      {metrics && (metrics.analyzerVersion ?? 1) < ANALYZER_VERSION && progress === undefined && (
+        <p class="issue">分析方法已更新（修正上桿／下桿時間判斷、加入桿速估計），請按上方「重新分析」。</p>
       )}
 
       {metrics && <MetricsCard metrics={metrics} onSeek={seek} />}

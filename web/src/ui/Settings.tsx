@@ -96,6 +96,12 @@ export function Settings({ shots, simSessions }: { shots: ShotRecord[]; simSessi
           匯出 {shots.length} 筆揮桿、{simSessions.length} 個模擬器場次與球友檔案（JSON）
         </button>
       </section>
+
+      <section class="card">
+        <h2>版本</h2>
+        <p class="small mono">{new Date(__BUILD_TIME__).toLocaleString("zh-TW", { hour12: false })}</p>
+        <p class="muted small">有新版時會在背景下載並自動重新整理。如果看起來還是舊版，把 App 完全關掉（從多工畫面滑掉）再打開一次。</p>
+      </section>
     </div>
   );
 }
