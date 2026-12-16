@@ -263,3 +263,12 @@ button.hero { border: 0; width: 100%; text-align: left; cursor: pointer; font: i
 .avatar-button { overflow: hidden; padding: 0; }
 .block { display: block; }
 .avatar-row .link { padding-left: 0; padding-right: 16px; }
+
+/* 回到首頁（內頁右下角，捲到哪裡都按得到） */
+.fab-home {
+  position: fixed; right: max(16px, calc((100vw - 640px) / 2 + 16px)); bottom: calc(env(safe-area-inset-bottom) + 16px); z-index: 40;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 0 18px 0 14px;
+  border-radius: 24px; background: var(--brand); color: #fff; font-weight: 700; text-decoration: none;
+  box-shadow: 0 6px 18px rgba(15, 20, 30, .25);
+}
+.page:has(~ .fab-home) { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }

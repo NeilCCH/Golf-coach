@@ -57,7 +57,10 @@ export function App() {
   const [error, setError] = useState<string>();
 
   useEffect(() => {
-    const onHash = () => setRoute(parseRoute(location.hash));
+    const onHash = () => {
+      setRoute(parseRoute(location.hash));
+      scrollTo(0, 0);
+    };
     addEventListener("hashchange", onHash);
     Promise.all([listShots().then(setShots), listSimSessions().then(setSimSessions)])
       .catch(() => setError("無法讀取本機紀錄。"))
@@ -204,6 +207,12 @@ export function App() {
   return (
     <>
       {screen}
+      {route.name !== "home" && route.name !== "capture" && (
+        <a class="fab-home" href="#/" aria-label="回到首頁">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7" /><path d="M5 10v10h5v-6h4v6h5V10" /></svg>
+          <span>首頁</span>
+        </a>
+      )}
       {error && (
         <div class="toast" role="alert">
           <span>{error}</span>
