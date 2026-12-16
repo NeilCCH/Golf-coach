@@ -55,6 +55,13 @@ struct ShotDetailView: View {
 
                 infoCard(shot)
 
+                // 自填設備數據：匯入影片時就能填，不用等分析跑完
+                DeviceTempoCard(shot: shot, videos: store.shots) { t in
+                    guard var updated = store.shot(id: shot.id) else { return }
+                    updated.deviceTempo = t
+                    store.update(updated)
+                }
+
                 if store.analyzing.contains(shot.id) {
                     ProgressView(value: store.analysisProgress[shot.id] ?? 0) {
                         Text("本機姿勢分析中…")
@@ -84,14 +91,6 @@ struct ShotDetailView: View {
                         if let club { updated.setup.club = club }
                         updated.clubChecked = true
                         store.update(updated)
-                    }
-
-                    if metrics.hasSwing {
-                        DeviceTempoCard(shot: shot, videos: store.shots) { t in
-                            var updated = shot
-                            updated.deviceTempo = t
-                            store.update(updated)
-                        }
                     }
 
                     if metrics.hasSwing {

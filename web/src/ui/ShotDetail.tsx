@@ -97,7 +97,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
       const samplesPerSecond = shot.recordedFrameRate ? Math.min(60, Math.round(shot.recordedFrameRate)) : 60;
       const sequence = await extractPose(blob, { samplesPerSecond, onProgress: setProgress });
       const metrics = analyzeSwing(sequence, playbackTimeScale[shot.playbackSpeed]);
-      await actions.update({ ...shot, metrics, coach: undefined, coachedAt: undefined });
+      await actions.patch(shot.id, { metrics, coach: undefined, coachedAt: undefined });
     } catch (e) {
       setError(e instanceof Error ? `分析失敗：${e.message}` : "分析失敗。");
     } finally {
@@ -112,7 +112,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
     try {
       const keyframes = await keyframesFor(metrics);
       const coach = await requestCoachFeedback(settings.apiKey, shot.setup, metrics, shot.playbackSpeed, keyframes, coachLines());
-      await actions.update({ ...shot, coach, coachedAt: Date.now() });
+      await actions.patch(shot.id, { coach, coachedAt: Date.now() });
     } catch (e) {
       setError(e instanceof Error ? e.message : "AI 教練判斷失敗。");
     } finally {
@@ -238,7 +238,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
             影片速度
             <select
               value={shot.playbackSpeed}
-              onChange={(e) => void actions.update({ ...shot, playbackSpeed: e.currentTarget.value as PlaybackSpeed })}
+              onChange={(e) => void actions.patch(shot.id, { playbackSpeed: e.currentTarget.value as PlaybackSpeed })}
             >
               {(Object.keys(playbackSpeedLabel) as PlaybackSpeed[]).map((p) => (
                 <option key={p} value={p}>{playbackSpeedLabel[p]}</option>
@@ -248,6 +248,9 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
           <p class="muted small">相簿裡的慢動作影片若已放慢，請選對倍率，節奏秒數才會正確。改完請重新分析。</p>
         </section>
       )}
+
+      {/* 自填設備數據：匯入影片時就能填，不用等分析跑完 */}
+      <DeviceTempoCard shot={shot} videoShots={videoShots} onSave={(deviceTempo) => void actions.patch(shot.id, { deviceTempo })} />
 
       {error && <p class="error" role="alert">{error}</p>}
 
@@ -277,22 +280,19 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
         <ClubCheck
           shot={shot}
           videoShots={videoShots}
-          onClub={(club) => void actions.update({ ...shot, setup: { ...shot.setup, club }, clubChecked: true })}
-          onConfirm={() => void actions.update({ ...shot, clubChecked: true })}
+          onClub={(club) => void actions.patch(shot.id, { setup: { ...shot.setup, club }, clubChecked: true })}
+          onConfirm={() => void actions.patch(shot.id, { clubChecked: true })}
         />
       )}
 
-      {metrics && hasSwing(metrics) && (
-        <DeviceTempoCard shot={shot} videoShots={videoShots} onSave={(deviceTempo) => void actions.update({ ...shot, deviceTempo })} />
-      )}
 
       {metrics && hasSwing(metrics) && (
         <SpeedCard
           shot={shot}
           estimate={estimateSpeed(shot, videoShots, simSessions, settings.profile?.driverCarry)}
           simSessions={simSessions}
-          onLink={(simLink) => void actions.update({ ...shot, simLink })}
-          onClub={(club) => void actions.update({ ...shot, setup: { ...shot.setup, club } })}
+          onLink={(simLink) => void actions.patch(shot.id, { simLink })}
+          onClub={(club) => void actions.patch(shot.id, { setup: { ...shot.setup, club } })}
         />
       )}
 

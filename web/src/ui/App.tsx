@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
   deleteShot, deleteSimSession, listShots, listSimSessions, requestPersistentStorage, saveShot, saveSimSession, saveVideo, settings,
 } from "../storage/db";
@@ -41,12 +41,16 @@ function loadSetup(): ShotSetup {
 
 export interface ShotActions {
   update: (shot: ShotRecord) => Promise<void>;
+  /** 只改這幾個欄位，套在最新的紀錄上；分析跑很久時，期間填的其他資料不會被蓋掉 */
+  patch: (id: string, change: Partial<ShotRecord>) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }
 
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
   const [shots, setShots] = useState<ShotRecord[]>([]);
+  const shotsRef = useRef<ShotRecord[]>([]);
+  shotsRef.current = shots;
   const [simSessions, setSimSessions] = useState<SimSessionData[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [setup, setSetupState] = useState<ShotSetup>(loadSetup);
@@ -93,8 +97,17 @@ export function App() {
 
   const actions: ShotActions = {
     update: async (shot) => {
+      shotsRef.current = shotsRef.current.map((s) => (s.id === shot.id ? shot : s));
       await saveShot(shot);
       setShots((list) => list.map((s) => (s.id === shot.id ? shot : s)));
+    },
+    patch: async (id, change) => {
+      const current = shotsRef.current.find((s) => s.id === id);
+      if (!current) return;
+      const next = { ...current, ...change };
+      shotsRef.current = shotsRef.current.map((s) => (s.id === id ? next : s));
+      await saveShot(next);
+      setShots((list) => list.map((s) => (s.id === id ? next : s)));
     },
     remove: async (id) => {
       await deleteShot(id);
