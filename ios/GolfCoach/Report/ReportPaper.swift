@@ -11,13 +11,17 @@ enum ReportPDF {
     @MainActor
     static func make(_ report: DailyReport) -> URL? {
         let width = page.width - margin * 2
-        var blocks: [AnyView] = [AnyView(PaperHeader(report: report))]
+        var blocks: [AnyView] = [AnyView(PaperHeader(report: report)), AnyView(PaperSummary(lines: report.summary))]
         if let f = report.focus {
             blocks.append(AnyView(PaperFocus(focus: f, clubName: ClubNames.display(f.club))))
         }
         for c in report.clubs {
-            blocks.append(AnyView(PaperClub(club: c, focusTitle: report.focus?.club == c.club ? report.focus?.title : nil)))
+            blocks.append(AnyView(PaperClub(club: c)))
+            if !c.coach.isEmpty || !c.equipment.isEmpty || !DailyReport.compareItems(c).isEmpty {
+                blocks.append(AnyView(PaperCoach(club: c)))
+            }
         }
+        if !report.menu.isEmpty { blocks.append(AnyView(PaperMenu(steps: report.menu))) }
         blocks.append(AnyView(PaperFooter()))
 
         let data = NSMutableData()
@@ -156,11 +160,9 @@ private struct PaperFocus: View {
 
 private struct PaperClub: View {
     let club: DailyReport.ClubDay
-    let focusTitle: String?
 
     var body: some View {
         let c = club
-        let points = DailyReport.keyPoints(c, excluding: focusTitle)
         VStack(alignment: .leading, spacing: 12) {
             Rectangle().fill(Paper.rule).frame(height: 0.75)
             HStack(spacing: 14) {
@@ -208,23 +210,11 @@ private struct PaperClub: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if c.video != nil || !points.isEmpty {
+                if let v = c.video {
                     VStack(alignment: .leading, spacing: 6) {
-                        if let v = c.video {
-                            SectionLabel("揮桿節奏")
-                            if let t = v.tempo { ReportTempoBar(tempo: t, compact: true) } else {
-                                Text("揮桿影片尚未分析").font(.system(size: 8.5)).foregroundStyle(Paper.muted)
-                            }
-                        }
-                        if !points.isEmpty {
-                            SectionLabel("動作重點").padding(.top, 6)
-                            ForEach(points, id: \.self) { p in
-                                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                    Text("•")
-                                    Text(p).fixedSize(horizontal: false, vertical: true)
-                                }
-                                .font(.system(size: 9.5))
-                            }
+                        SectionLabel("揮桿節奏")
+                        if let t = v.tempo { ReportTempoBar(tempo: t, compact: true) } else {
+                            Text("揮桿影片尚未分析").font(.system(size: 8.5)).foregroundStyle(Paper.muted)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -232,6 +222,63 @@ private struct PaperClub: View {
             }
         }
         .foregroundStyle(Paper.ink)
+    }
+}
+
+private struct PaperSummary: View {
+    let lines: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("今日總評").font(.system(size: 8.5, weight: .bold)).tracking(1.2).foregroundStyle(Theme.brand)
+            ForEach(lines, id: \.self) { Text($0).font(.system(size: 9.5)).fixedSize(horizontal: false, vertical: true) }
+        }
+        .foregroundStyle(Paper.ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Paper.rule, lineWidth: 0.75))
+    }
+}
+
+/// 一支桿的比較、教練回饋與器材建議（接在 PaperClub 之後）
+private struct PaperCoach: View {
+    let club: DailyReport.ClubDay
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            CompareRow(club: club, paper: true)
+            if !club.coach.isEmpty {
+                SectionLabel("教練回饋")
+                CoachList(items: club.coach, paper: true)
+            }
+            EquipmentList(notes: club.equipment, paper: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct PaperMenu: View {
+    let steps: [DailyReport.MenuStep]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Rectangle().fill(Paper.rule).frame(height: 0.75)
+            Text("下次練習菜單").font(.system(size: 8.5, weight: .bold)).tracking(1.2).foregroundStyle(Theme.brand)
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, m in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(i + 1).").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.brand)
+                    VStack(alignment: .leading, spacing: 1) {
+                        (Text(m.title).bold() + Text(m.balls.map { "（\($0)）" } ?? "").foregroundColor(Paper.muted))
+                            .font(.system(size: 9.5))
+                        Text(m.detail).font(.system(size: 8.5)).foregroundStyle(Color(hex: 0x3A4256))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .foregroundStyle(Paper.ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

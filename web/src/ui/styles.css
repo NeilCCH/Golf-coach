@@ -355,6 +355,36 @@ button.hero { border: 0; width: 100%; text-align: left; cursor: pointer; font: i
 .rp-points { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.6; }
 .rp-share { min-height: 50px; font-weight: 700; }
 
+.rp-summary, .rp-menu { background: var(--card); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 6px; }
+.rp-summary h2, .rp-menu h2 { margin: 0 0 2px; font-size: 13px; font-weight: 700; letter-spacing: .12em; color: var(--brand); }
+.rp-summary p { margin: 0; font-size: 15px; line-height: 1.6; }
+.rp-menu ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; }
+.rp-menu li::marker { font-weight: 700; color: var(--brand); }
+.rp-menu-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.rp-menu-head span { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.rp-menu li p { margin: 2px 0 0; font-size: 14px; color: #3a4256; line-height: 1.55; }
+.rp-compare { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rp-compare-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.rp-chip { font-size: 12px; border-radius: 999px; padding: 3px 10px; background: var(--bg); color: #3a4256; white-space: nowrap; }
+.rp-chip.good { background: #e2f0e6; color: #1f6b3a; }
+.rp-chip.bad { background: var(--amber-bg); color: var(--amber); }
+.rp-coach { display: flex; flex-direction: column; gap: 10px; }
+.rp-coach-item { border-radius: 12px; background: #f7f6f2; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; border: 1px solid #ece9e1; }
+.rp-coach-item.high { background: #fdf3ea; border-color: #f2dcc6; }
+.rp-coach-title { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.rp-coach-title b { font-size: 15px; line-height: 1.45; color: #16223d; }
+.rp-tag { flex-shrink: 0; font-size: 11px; color: var(--brand); background: var(--brand-bg); border-radius: 6px; padding: 2px 7px; }
+.rp-coach-row { margin: 0; font-size: 13px; line-height: 1.55; color: #3a4256; display: grid; grid-template-columns: 4.6em 1fr; gap: 6px; }
+.rp-coach-row span { color: var(--muted); font-size: 12px; padding-top: 1px; }
+.rp-coach-row.target { color: #16223d; font-weight: 600; }
+.rp-coach-row.target span { color: var(--brand); font-weight: 700; }
+.rp-equip { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.55; color: #3a4256; }
+.rp-equip li { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; }
+.rp-equip-kind { font-size: 11px; font-weight: 700; border-radius: 6px; padding: 2px 7px; white-space: nowrap; margin-top: 1px; }
+.rp-equip-kind.try { background: #e2f0e6; color: #1f6b3a; }
+.rp-equip-kind.avoid { background: var(--amber-bg); color: var(--amber); }
+.rp-equip-kind.later { background: var(--brand-bg); color: var(--brand); }
+
 /* 練習報告（A4 列印／PDF） */
 .print-only { display: none; }
 .rpa { color: #1d2433; font-size: 10.5pt; line-height: 1.6; }
@@ -377,7 +407,10 @@ button.hero { border: 0; width: 100%; text-align: left; cursor: pointer; font: i
 .rpa-focus { background: var(--amber-bg); border-radius: 12px; padding: 16px 20px; color: #4a2406; margin-bottom: 24px; break-inside: avoid; }
 .rpa-focus p { font-size: 9.5pt; font-weight: 700; color: var(--amber); letter-spacing: .1em; }
 .rpa-focus h2 { font-size: 16pt; font-weight: 700; line-height: 1.35; margin: 4px 0; }
-.rpa-club { padding: 18px 0; border-top: 1px solid #cfc7b6; break-inside: avoid; display: flex; flex-direction: column; gap: 14px; }
+.rpa-club { padding: 18px 0; border-top: 1px solid #cfc7b6; display: flex; flex-direction: column; gap: 14px; }
+.rpa-club-head { break-after: avoid; }
+.rpa-club-head, .rpa-compare, .rpa-cols, .rpa-club .rp-compare, .rpa-club .rp-equip li { break-inside: avoid; }
+.rpa-h3 { break-after: avoid; }
 .rpa-club-head { display: flex; align-items: center; gap: 16px; }
 .rpa-club-head .club-art { width: 46px; height: 62px; flex-shrink: 0; }
 .rpa-club-head h2 { font-size: 19pt; font-weight: 700; color: #16223d; line-height: 1.2; }
@@ -407,6 +440,24 @@ button.hero { border: 0; width: 100%; text-align: left; cursor: pointer; font: i
 .rpa .rp-tempo-note { font-size: 9pt; }
 .rpa-foot { margin-top: 6px; padding-top: 12px; border-top: 3px solid var(--brand); display: flex; justify-content: space-between; gap: 20px; font-size: 9pt; color: #5b6478; break-inside: avoid; }
 .rpa-foot b { color: var(--brand); letter-spacing: .1em; white-space: nowrap; }
+.rpa-summary { border: 1px solid #cfc7b6; border-radius: 12px; padding: 14px 18px; margin-bottom: 16px; break-inside: avoid; }
+.rpa-summary h2, .rpa-menu h2 { font-size: 9.5pt; letter-spacing: .12em; color: var(--brand); margin-bottom: 4px; }
+.rpa-summary p { font-size: 10.5pt; }
+.rpa-h3 { font-size: 9.5pt; letter-spacing: .12em; color: var(--amber); margin: 0 0 6px !important; }
+.rpa .rp-compare-label, .rpa .rp-chip { font-size: 8.5pt; }
+.rpa .rp-coach { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rpa .rp-coach-item { padding: 9px 11px; gap: 4px; break-inside: avoid; }
+.rpa .rp-coach-title b { font-size: 10pt; }
+.rpa .rp-tag { font-size: 7.5pt; }
+.rpa .rp-coach-row { font-size: 8.5pt; }
+.rpa .rp-coach-row span { font-size: 8pt; }
+.rpa .rp-equip { font-size: 8.5pt; }
+.rpa .rp-equip-kind { font-size: 7.5pt; }
+.rpa-menu { border-top: 1px solid #cfc7b6; padding: 16px 0 18px; break-inside: avoid; }
+.rpa-menu ol { margin: 4px 0 0; padding-left: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
+.rpa-menu li { font-size: 10pt; }
+.rpa-menu li span { font-size: 9pt; color: #5b6478; }
+.rpa-menu li p { font-size: 9pt; color: #3a4256; }
 @media print {
   .no-print, .fab-home, .toast { display: none !important; }
   .print-only { display: block; }

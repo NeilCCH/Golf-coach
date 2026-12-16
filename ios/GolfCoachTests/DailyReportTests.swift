@@ -83,5 +83,34 @@ final class DailyReportTests: XCTestCase {
         XCTAssertEqual(String(decoding: data.prefix(4), as: UTF8.self), "%PDF")
         XCTAssertGreaterThan(data.count, 2000)
     }
+
+    func testComparesWithLastPracticeAndPlansNextSession() throws {
+        // 上次 1 號木：Carry 185、差 10 碼；今天 210、差 20 碼
+        let sims = [sim("1 號木", day, [200, 210, 220]), sim("1 號木", earlier, [180, 190]), sim("7 號鐵", day, [150])]
+        let shots = [video("1 號木", day, device: DeviceTempo(backswing: 0.89, downswing: 0.31)), video("1 號木", day), video("7 號鐵", earlier)]
+        let r = DailyReport.build(day: day, shots: shots, sims: sims)
+        let driver = r.clubs[0]
+        XCTAssertEqual(driver.previous?.day, Calendar.current.startOfDay(for: earlier))
+        let cmp = DailyReport.compareItems(driver)
+        XCTAssertEqual(cmp.first { $0.label == "Carry" }, DailyReport.CompareItem(label: "Carry", text: "+25 碼", better: true))
+        XCTAssertEqual(cmp.first { $0.label == "落點差距" }?.better, false)
+        XCTAssertEqual(cmp.first { $0.label == "擊球效率" }?.text, "持平")
+        XCTAssertTrue(DailyReport.compareItems(r.clubs[1]).isEmpty, "7 號鐵今天沒有影片，沒有可比的數字")
+        XCTAssertTrue(r.summary[0].contains("今天練了 2 支桿"))
+        XCTAssertTrue(r.summary.joined().contains("1 號木桿 Carry比上次 +25 碼"), r.summary.joined())
+        XCTAssertEqual(r.menu.first?.title, "暖身")
+        XCTAssertTrue(r.menu.last?.title.hasPrefix("測試") ?? false)
+        for c in r.clubs { for it in c.coach { XCTAssertFalse(it.title.contains("正常範圍")) } }
+        XCTAssertTrue(r.text.contains("【今日總評】"))
+        XCTAssertTrue(r.text.contains("【下次練習菜單】"))
+        XCTAssertTrue(r.text.contains("比上次（12/10）：Carry +25 碼"), r.text)
+    }
+
+    func testEverySimulatorProblemHasATarget() {
+        for id in ["low-strike", "high-strike", "out-to-in", "open-face", "in-to-out", "closed-face", "low-smash", "negative-aoa", "consistency", "tempo"] {
+            XCTAssertNotNil(DailyReport.simTarget(id, club: "1 號木", smash: 1.38, clubSpeed: 100), id)
+        }
+        XCTAssertEqual(DailyReport.simTarget("low-smash", club: "7 號鐵", smash: 1.3, clubSpeed: nil), "擊球效率從 1.30 提高到 1.33 以上")
+    }
 }
 

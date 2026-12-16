@@ -2,14 +2,17 @@ import { useMemo, useState } from "preact/hooks";
 import {
   buildDailyReport,
   carryDelta,
+  compareItems,
   dayKey,
+  EQUIPMENT_LABEL,
   dayLabel,
   dayParts,
-  keyPoints,
   practiceDays,
   reportText,
+  shortDay,
   tempoSource,
   type ClubDay,
+  type CoachItem,
   type DailyReport as Report,
 } from "../report/daily";
 import type { SimSession } from "../sim/types";
@@ -101,8 +104,10 @@ export function DailyReport({ day: wanted, shots, simSessions }: Props) {
         </header>
 
         <div class="rp-body">
+          <Summary lines={report.summary} />
           {report.focus && <Focus report={report} />}
-          {report.clubs.map((c) => <ClubCard key={c.club} c={c} focusTitle={report.focus?.club === c.club ? report.focus.title : undefined} />)}
+          {report.clubs.map((c) => <ClubCard key={c.club} c={c} />)}
+          <Menu report={report} />
 
           <button type="button" class="button primary rp-share" onClick={share}>分享（Line 等）</button>
           <div class="grid2">
@@ -141,6 +146,79 @@ function Focus({ report }: { report: Report }) {
   );
 }
 
+function Summary({ lines }: { lines: string[] }) {
+  return (
+    <section class="rp-summary">
+      <h2>今日總評</h2>
+      {lines.map((l) => <p key={l}>{l}</p>)}
+    </section>
+  );
+}
+
+function Menu({ report }: { report: Report }) {
+  if (!report.menu.length) return null;
+  return (
+    <section class="rp-menu">
+      <h2>下次練習菜單</h2>
+      <ol>
+        {report.menu.map((m) => (
+          <li key={m.title}>
+            <div class="rp-menu-head"><b>{m.title}</b>{m.balls && <span class="num">{m.balls}</span>}</div>
+            <p>{m.detail}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** 跟上次比：變好綠色、變差橘色 */
+function Compare({ c }: { c: ClubDay }) {
+  const items = compareItems(c);
+  if (!items.length || !c.previous) return null;
+  return (
+    <div class="rp-compare">
+      <span class="rp-compare-label">比上次（{shortDay(c.previous.day)}）</span>
+      {items.map((it) => (
+        <span key={it.label} class={`rp-chip ${it.better === true ? "good" : it.better === false ? "bad" : ""}`}>
+          {it.label} <b class="num">{it.text}</b>
+          {it.better !== undefined && <span aria-label={it.better ? "變好" : "變差"}>{it.better ? " ▲" : " ▼"}</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Coach({ items }: { items: CoachItem[] }) {
+  if (!items.length) return null;
+  return (
+    <div class="rp-coach">
+      {items.map((it) => (
+        <div key={it.title} class={`rp-coach-item ${it.severity ?? ""}`}>
+          <div class="rp-coach-title">
+            <b>{it.title}</b>
+            <span class="rp-tag">{it.source}{it.count > 1 ? `・${it.count} 次` : ""}</span>
+          </div>
+          {it.evidence.length > 0 && <p class="rp-coach-row"><span>依據</span>{it.evidence.join("；")}</p>}
+          {it.drill.length > 0 && <p class="rp-coach-row"><span>練習</span>{it.drill.join("；")}</p>}
+          {it.target && <p class="rp-coach-row target"><span>下次檢查</span>{it.target}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Equipment({ c }: { c: ClubDay }) {
+  if (!c.equipment.length) return null;
+  return (
+    <ul class="rp-equip">
+      {c.equipment.map((e) => (
+        <li key={e.text}><span class={`rp-equip-kind ${e.kind}`}>{EQUIPMENT_LABEL[e.kind]}</span>{e.text}</li>
+      ))}
+    </ul>
+  );
+}
+
 function Delta({ c }: { c: ClubDay }) {
   const d = carryDelta(c);
   if (d === undefined) return null;
@@ -169,11 +247,10 @@ function distance(c: ClubDay): { carry: string; total?: string; estimated: boole
   return undefined;
 }
 
-function ClubCard({ c, focusTitle }: { c: ClubDay; focusTitle?: string }) {
+function ClubCard({ c }: { c: ClubDay }) {
   const dist = distance(c);
   const meta = [c.sim && `模擬器 ${c.sim.shots} 球`, c.video && `影片 ${c.video.count} 支`].filter(Boolean).join("・");
   const showHistory = c.history.carry !== undefined && c.history.shots > (c.sim?.shots ?? 0);
-  const points = keyPoints(c).filter((p) => p !== focusTitle);
   return (
     <section class="rp-club">
       <div class="rp-club-head">
@@ -214,11 +291,9 @@ function ClubCard({ c, focusTitle }: { c: ClubDay; focusTitle?: string }) {
 
       {c.video?.tempo ? <TempoBar t={c.video.tempo} /> : c.video && <p class="rp-line">揮桿影片尚未分析</p>}
 
-      {points.length > 0 && (
-        <ul class="rp-points">
-          {points.map((p) => <li key={p}>{p}</li>)}
-        </ul>
-      )}
+      <Compare c={c} />
+      <Coach items={c.coach} />
+      <Equipment c={c} />
     </section>
   );
 }
@@ -253,6 +328,11 @@ function PaperReport({ report }: { report: Report }) {
         <div><span>練習球桿</span><b class="num">{report.clubs.length}<small>支</small></b></div>
       </section>
 
+      <section class="rpa-summary">
+        <h2>今日總評</h2>
+        {report.summary.map((l) => <p key={l}>{l}</p>)}
+      </section>
+
       {report.focus && (
         <section class="rpa-focus">
           <p>今天最該先改・{report.clubs.find((c) => c.club === report.focus!.club)?.name}</p>
@@ -261,7 +341,21 @@ function PaperReport({ report }: { report: Report }) {
         </section>
       )}
 
-      {report.clubs.map((c) => <PaperClub key={c.club} c={c} focusTitle={report.focus?.club === c.club ? report.focus.title : undefined} />)}
+      {report.clubs.map((c) => <PaperClub key={c.club} c={c} />)}
+
+      {report.menu.length > 0 && (
+        <section class="rpa-menu">
+          <h2>下次練習菜單</h2>
+          <ol>
+            {report.menu.map((m) => (
+              <li key={m.title}>
+                <b>{m.title}</b>{m.balls && <span class="num">（{m.balls}）</span>}
+                <p>{m.detail}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       <footer class="rpa-foot">
         <p>Carry 與 Total 以模擬器實測為準；只有影片時，距離由桿頭速度換算，僅供參考。節奏有自填設備數據時以自填為準。</p>
@@ -271,11 +365,10 @@ function PaperReport({ report }: { report: Report }) {
   );
 }
 
-function PaperClub({ c, focusTitle }: { c: ClubDay; focusTitle?: string }) {
+function PaperClub({ c }: { c: ClubDay }) {
   const dist = distance(c);
   const meta = [c.sim && `模擬器 ${c.sim.sessions} 場・${c.sim.shots} 球`, c.video && `影片 ${c.video.count} 支`].filter(Boolean).join("・");
   const showHistory = c.history.carry !== undefined && c.history.shots > (c.sim?.shots ?? 0);
-  const points = keyPoints(c).filter((p) => p !== focusTitle);
   const today = c.sim?.carry;
   const hist = showHistory ? c.history.carry : undefined;
   const scale = Math.max(today ?? 0, hist ?? 0) * 1.15 || 1;
@@ -324,23 +417,21 @@ function PaperClub({ c, focusTitle }: { c: ClubDay; focusTitle?: string }) {
             {c.sim.ballFlight && <p class="rpa-line">主要球路：{c.sim.ballFlight}</p>}
           </div>
         )}
-        {(c.video || points.length > 0) && (
+        {c.video && (
           <div>
-            {c.video && (
-              <>
-                <h3>揮桿節奏</h3>
-                {c.video.tempo ? <TempoBar t={c.video.tempo} /> : <p class="rpa-line">揮桿影片尚未分析</p>}
-              </>
-            )}
-            {points.length > 0 && (
-              <>
-                <h3>動作重點</h3>
-                <ul>{points.map((p) => <li key={p}>{p}</li>)}</ul>
-              </>
-            )}
+            <h3>揮桿節奏</h3>
+            {c.video.tempo ? <TempoBar t={c.video.tempo} /> : <p class="rpa-line">揮桿影片尚未分析</p>}
           </div>
         )}
       </div>
+      <Compare c={c} />
+      {c.coach.length > 0 && (
+        <div>
+          <h3 class="rpa-h3">教練回饋</h3>
+          <Coach items={c.coach} />
+        </div>
+      )}
+      <Equipment c={c} />
     </section>
   );
 }

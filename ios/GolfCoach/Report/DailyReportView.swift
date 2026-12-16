@@ -27,10 +27,12 @@ struct DailyReportView: View {
                     VStack(spacing: 0) {
                         hero(report, selected: selected)
                         VStack(spacing: 14) {
+                            SummaryCard(lines: report.summary)
                             if let f = report.focus { FocusCard(focus: f, clubName: ClubNames.display(f.club)) }
                             ForEach(report.clubs) { c in
-                                ReportClubCard(club: c, focusTitle: report.focus?.club == c.club ? report.focus?.title : nil)
+                                ReportClubCard(club: c)
                             }
+                            if !report.menu.isEmpty { MenuCard(steps: report.menu) }
                             actions(report)
                         }
                         .padding(.horizontal, 16)
@@ -199,11 +201,9 @@ private struct FocusCard: View {
 /// 一支桿的卡片（手機版面）
 private struct ReportClubCard: View {
     let club: DailyReport.ClubDay
-    let focusTitle: String?
 
     var body: some View {
         let c = club
-        let points = DailyReport.keyPoints(c, excluding: focusTitle)
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 ClubArtView(club: c.club, width: 34)
@@ -238,17 +238,9 @@ private struct ReportClubCard: View {
                     Text("揮桿影片尚未分析").font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            if !points.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(points, id: \.self) { p in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text("•")
-                            Text(p)
-                        }
-                        .font(.subheadline)
-                    }
-                }
-            }
+            CompareRow(club: c)
+            CoachList(items: c.coach)
+            EquipmentList(notes: c.equipment)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
@@ -294,6 +286,163 @@ private struct SmallNumber: View {
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+private struct SummaryCard: View {
+    let lines: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("今日總評").font(.footnote.weight(.bold)).tracking(1.4).foregroundStyle(Theme.brand)
+            ForEach(lines, id: \.self) { Text($0).font(.subheadline) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 16).fill(.white))
+    }
+}
+
+private struct MenuCard: View {
+    let steps: [DailyReport.MenuStep]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("下次練習菜單").font(.footnote.weight(.bold)).tracking(1.4).foregroundStyle(Theme.brand)
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, m in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(i + 1).").font(.subheadline.weight(.bold)).foregroundStyle(Theme.brand)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(m.title).font(.subheadline.weight(.semibold))
+                            Spacer(minLength: 8)
+                            if let balls = m.balls { Text(balls).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Text(m.detail).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 16).fill(.white))
+    }
+}
+
+/// 跟上次比：變好綠色、變差橘色（手機與 PDF 共用）
+struct CompareRow: View {
+    let club: DailyReport.ClubDay
+    var paper = false
+
+    var body: some View {
+        let items = DailyReport.compareItems(club)
+        if let p = club.previous, !items.isEmpty {
+            FlowLayout(spacing: 6) {
+                Text("比上次（\(DailyReport.shortDay(p.day))）").foregroundStyle(.secondary)
+                ForEach(items) { it in
+                    let color: Color = it.better == true ? Color(hex: 0x1F6B3A) : it.better == false ? Theme.amber : Color(hex: 0x3A4256)
+                    let bg: Color = it.better == true ? Color(hex: 0xE2F0E6) : it.better == false ? Theme.amberBackground : Color(hex: 0xF5F4F0)
+                    let arrow = it.better == true ? " ▲" : it.better == false ? " ▼" : ""
+                    (Text("\(it.label) ") + Text(it.text).bold() + Text(arrow))
+                        .foregroundStyle(color)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(bg))
+                }
+            }
+            .font(paper ? .system(size: 8) : .caption)
+        }
+    }
+}
+
+/// 教練回饋卡片（手機與 PDF 共用）
+struct CoachList: View {
+    let items: [DailyReport.CoachItem]
+    var paper = false
+
+    var body: some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: paper ? 8 : 10) {
+                ForEach(items) { it in
+                    VStack(alignment: .leading, spacing: paper ? 4 : 6) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(it.title).font(paper ? .system(size: 10, weight: .bold) : .subheadline.weight(.bold))
+                                .foregroundStyle(Color(hex: 0x16223D))
+                            Spacer(minLength: 4)
+                            Text(it.source + (it.count > 1 ? "・\(it.count) 次" : ""))
+                                .font(paper ? .system(size: 7.5) : .caption2)
+                                .foregroundStyle(Theme.brand)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(RoundedRectangle(cornerRadius: 5).fill(Theme.brandBackground))
+                        }
+                        if !it.evidence.isEmpty { row("依據", it.evidence.joined(separator: "；")) }
+                        if !it.drill.isEmpty { row("練習", it.drill.joined(separator: "；")) }
+                        if let t = it.target { row("下次檢查", t, strong: true) }
+                    }
+                    .padding(paper ? 9 : 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(it.severity == .high ? Color(hex: 0xFDF3EA) : Color(hex: 0xF7F6F2)))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(it.severity == .high ? Color(hex: 0xF2DCC6) : Color(hex: 0xECE9E1)))
+                }
+            }
+        }
+    }
+
+    private func row(_ label: String, _ text: String, strong: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(label)
+                .font(paper ? .system(size: 8, weight: strong ? .bold : .regular) : .caption.weight(strong ? .bold : .regular))
+                .foregroundStyle(strong ? Theme.brand : Color.secondary)
+                .frame(width: paper ? 40 : 56, alignment: .leading)
+            Text(text)
+                .font(paper ? .system(size: 8.5, weight: strong ? .semibold : .regular) : .footnote.weight(strong ? .semibold : .regular))
+                .foregroundStyle(strong ? Color(hex: 0x16223D) : Color(hex: 0x3A4256))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// 器材建議（手機與 PDF 共用）
+struct EquipmentList: View {
+    let notes: [EquipmentNote]
+    var paper = false
+
+    var body: some View {
+        if !notes.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(notes, id: \.self) { n in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(DailyReport.equipmentLabel(n.kind))
+                            .font(paper ? .system(size: 7.5, weight: .bold) : .caption2.weight(.bold))
+                            .foregroundStyle(fg(n.kind))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(bg(n.kind)))
+                        Text(n.text)
+                            .font(paper ? .system(size: 8.5) : .footnote)
+                            .foregroundStyle(Color(hex: 0x3A4256))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func fg(_ k: EquipmentNote.Kind) -> Color {
+        switch k {
+        case .try: return Color(hex: 0x1F6B3A)
+        case .avoid: return Theme.amber
+        case .later: return Theme.brand
+        }
+    }
+
+    private func bg(_ k: EquipmentNote.Kind) -> Color {
+        switch k {
+        case .try: return Color(hex: 0xE2F0E6)
+        case .avoid: return Theme.amberBackground
+        case .later: return Theme.brandBackground
+        }
     }
 }
 

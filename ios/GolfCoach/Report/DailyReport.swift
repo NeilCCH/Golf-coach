@@ -51,6 +51,29 @@ struct DailyReport: Equatable {
         }
     }
 
+    /// 一條教練回饋：問題、證據、練習方法、下次檢查的目標
+    struct CoachItem: Equatable, Identifiable {
+        var title: String
+        /// 「模擬器」或「影片」
+        var source: String
+        var severity: Severity?
+        var evidence: [String]
+        var drill: [String]
+        var target: String?
+        /// 今天出現幾次
+        var count: Int
+        var id: String { title }
+    }
+
+    /// 這支桿上一次練習的數字，用來比進步
+    struct Previous: Equatable {
+        var day: Date
+        var carry: Double?
+        var smash: Double?
+        var carrySpread: Double?
+        var ratio: Double?
+    }
+
     struct ClubDay: Equatable, Identifiable {
         var club: String
         var name: String
@@ -58,7 +81,19 @@ struct DailyReport: Equatable {
         var video: VideoPart?
         /// 這支桿累積到這一天的模擬器平均距離（含這一天）
         var history: Distance
+        /// 教練回饋，重要的在前，最多 3 條
+        var coach: [CoachItem] = []
+        /// 器材建議（模擬器診斷）
+        var equipment: [EquipmentNote] = []
+        var previous: Previous? = nil
         var id: String { club }
+    }
+
+    struct MenuStep: Equatable, Identifiable {
+        var title: String
+        var detail: String
+        var balls: String?
+        var id: String { title }
     }
 
     struct Focus: Equatable {
@@ -73,6 +108,10 @@ struct DailyReport: Equatable {
     var simShots: Int
     var clubs: [ClubDay]
     var focus: Focus?
+    /// 今日總評（兩三句）
+    var summary: [String] = []
+    /// 下次練習菜單
+    var menu: [MenuStep] = []
 
     // MARK: - 日期
 
@@ -94,6 +133,7 @@ struct DailyReport: Equatable {
     // MARK: - 計算
 
     private static let notIssue = ["正常範圍", "需要重拍"]
+    private static func isIssue(_ title: String) -> Bool { !notIssue.contains { title.contains($0) } }
 
     private static func distance(_ shots: [SimShot]) -> Distance {
         Distance(carry: SimMath.average(shots, .carry), total: SimMath.average(shots, .total),
@@ -102,16 +142,69 @@ struct DailyReport: Equatable {
                  smash: SimMath.average(shots, .smash))
     }
 
+    /// 模擬器每種問題，下次要看的數字
+    static func simTarget(_ id: String, club: String, smash: Double?, clubSpeed: Double?) -> String? {
+        switch id {
+        case "low-strike":
+            let min = SimRanges.ideal(.smash, club: club, clubSpeed: clubSpeed)?.min
+            let smashText = min.map { String(format: "≥ %.2f", $0) } ?? "回到理想範圍"
+            return "擊球效率 \(smashText)，後旋比今天少 300 rpm 以上"
+        case "high-strike":
+            return "起飛角和後旋回到理想範圍"
+        case "out-to-in", "open-face", "in-to-out", "closed-face":
+            return "出球方向平均在左右 2° 內、旋轉軸在 3° 內"
+        case "low-smash":
+            guard let smash else { return "擊球效率提高 0.03 以上" }
+            return String(format: "擊球效率從 %.2f 提高到 %.2f 以上", smash, smash + 0.03)
+        case "negative-aoa":
+            return "入射角回到 0° 以上（理想 +2° ～ +5°）"
+        case "consistency":
+            return "Carry 最遠最近差 15 碼內、出球方向差 4° 內"
+        case "tempo":
+            return "節奏比回到 2.5 ～ 3.5 : 1"
+        default:
+            return nil
+        }
+    }
+
+    private static func tempo(of videos: [ShotRecord], all: [ShotRecord]) -> TempoPart? {
+        let tempos: [TempoCorrection.Effective] = videos.compactMap { TempoCorrection.effective($0, videos: all) }
+        guard !tempos.isEmpty else { return nil }
+        let back: Double = tempos.map(\.backswing).reduce(0, +)
+        let down: Double = tempos.map(\.downswing).reduce(0, +)
+        let n = Double(tempos.count)
+        let device = tempos.filter { $0.source == .device }.count
+        return TempoPart(backswing: back / n, downswing: down / n, ratio: back / down, device: device, video: tempos.count - device)
+    }
+
+    /// 這支桿在這一天之前最近一次練習
+    private static func previous(club: String, before start: Date, shots allShots: [ShotRecord], sims allSims: [SimSession]) -> Previous? {
+        let sims: [SimSession] = allSims.filter { $0.club == club && !$0.activeShots.isEmpty && $0.createdAt < start }
+        let vids: [ShotRecord] = allShots.filter { $0.setup.club == club && $0.createdAt < start }
+        let days: [Date] = sims.map { startOfDay($0.createdAt) } + vids.map { startOfDay($0.createdAt) }
+        guard let last = days.max() else { return nil }
+        let simShots: [SimShot] = sims.filter { startOfDay($0.createdAt) == last }.flatMap(\.activeShots)
+        let t = tempo(of: vids.filter { startOfDay($0.createdAt) == last }, all: allShots)
+        return Previous(day: last, carry: SimMath.average(simShots, .carry), smash: SimMath.average(simShots, .smash),
+                        carrySpread: SimMath.spread(simShots, .carry), ratio: t?.ratio)
+    }
+
+    private typealias IssueEntry = (n: Int, high: Bool, d: SimDiagnosis, first: Int)
+    private typealias HeadlineEntry = (n: Int, fb: CoachFeedback, first: Int)
+
     static func build(day: Date, shots allShots: [ShotRecord], sims allSims: [SimSession], profileDriverCarry: String? = nil) -> DailyReport {
         let start = startOfDay(day)
         guard let end = Calendar.current.date(byAdding: .day, value: 1, to: start) else {
             return DailyReport(day: start, videoCount: 0, simSessions: 0, simShots: 0, clubs: [])
         }
-        let inDay = { (d: Date) in d >= start && d < end }
-        let shots = allShots.filter { inDay($0.createdAt) }
-        let sims = allSims.filter { inDay($0.createdAt) && !$0.activeShots.isEmpty }
-        let order = { (c: String) in ShotSetup.clubs.firstIndex(of: c) ?? ShotSetup.clubs.count }
-        let clubs = Set(shots.map(\.setup.club) + sims.map(\.club)).sorted { (order($0), $0) < (order($1), $1) }
+        let shots: [ShotRecord] = allShots.filter { $0.createdAt >= start && $0.createdAt < end }
+        let sims: [SimSession] = allSims
+            .filter { $0.createdAt >= start && $0.createdAt < end && !$0.activeShots.isEmpty }
+            .sorted { $0.createdAt < $1.createdAt }
+        let order = { (c: String) -> Int in ShotSetup.clubs.firstIndex(of: c) ?? ShotSetup.clubs.count }
+        let clubs: [String] = Set(shots.map(\.setup.club) + sims.map(\.club)).sorted { a, b in
+            order(a) != order(b) ? order(a) < order(b) : a < b
+        }
 
         var focus: Focus?
         var focusWeight = 0
@@ -121,20 +214,26 @@ struct DailyReport: Equatable {
         for club in clubs {
             let historyShots: [SimShot] = allSims.filter { $0.club == club && $0.createdAt < end }.flatMap(\.activeShots)
             var out = ClubDay(club: club, name: ClubNames.display(club), sim: nil, video: nil, history: distance(historyShots))
+            out.previous = previous(club: club, before: start, shots: allShots, sims: allSims)
 
-            let clubSims = sims.filter { $0.club == club }
+            let clubSims: [SimSession] = sims.filter { $0.club == club }
             if !clubSims.isEmpty {
-                let simShots = clubSims.flatMap(\.activeShots)
-                let analyses = clubSims.map { SimDiagnose.analyze($0) }
-                var issueCount: [String: (n: Int, high: Bool, advice: String?, first: Int)] = [:]
+                let simShots: [SimShot] = clubSims.flatMap(\.activeShots)
+                let analyses: [SimAnalysis] = clubSims.map { SimDiagnose.analyze($0) }
+                // 同一個問題出現在幾場；證據用最後一場的
+                var issueCount: [String: IssueEntry] = [:]
                 var seen = 0
                 for a in analyses {
                     for d in a.diagnoses {
-                        var e = issueCount[d.title] ?? (n: 0, high: false, advice: d.advice.first, first: seen)
+                        var e: IssueEntry = issueCount[d.title] ?? (n: 0, high: false, d: d, first: seen)
                         e.n += 1
                         e.high = e.high || d.severity == .high
+                        e.d = d
                         issueCount[d.title] = e
                         seen += 1
+                    }
+                    for note in a.equipment where !out.equipment.contains(where: { $0.text == note.text }) {
+                        out.equipment.append(note)
                     }
                 }
                 // 嚴重的在前，再依出現次數、先出現的在前
@@ -143,58 +242,53 @@ struct DailyReport: Equatable {
                     if a.value.n != b.value.n { return a.value.n > b.value.n }
                     return a.value.first < b.value.first
                 }
+                let smash = SimMath.average(simShots, .smash)
+                let clubSpeed = SimMath.average(simShots, .clubSpeed)
                 out.sim = SimPart(
                     sessions: clubSims.count, shots: simShots.count,
-                    clubSpeed: SimMath.average(simShots, .clubSpeed), ballSpeed: SimMath.average(simShots, .ballSpeed),
-                    smash: SimMath.average(simShots, .smash), carry: SimMath.average(simShots, .carry),
+                    clubSpeed: clubSpeed, ballSpeed: SimMath.average(simShots, .ballSpeed),
+                    smash: smash, carry: SimMath.average(simShots, .carry),
                     carrySpread: SimMath.spread(simShots, .carry), total: SimMath.average(simShots, .total),
                     ballFlight: analyses.compactMap(\.ballFlight).first,
                     issues: issues.prefix(3).map(\.key)
                 )
+                for (title, e) in issues.prefix(2) {
+                    let item = CoachItem(title: title, source: "模擬器", severity: e.d.severity,
+                                         evidence: Array(e.d.evidence.prefix(3)), drill: Array(e.d.advice.prefix(2)),
+                                         target: simTarget(e.d.id, club: club, smash: smash, clubSpeed: clubSpeed), count: e.n)
+                    out.coach.append(item)
+                }
                 if let top = issues.first {
                     let weight = (top.value.high ? 1000 : 500) + simShots.count
                     if weight > focusWeight {
                         focusWeight = weight
-                        focus = Focus(club: club, title: top.key, how: top.value.advice)
+                        focus = Focus(club: club, title: top.key, how: top.value.d.advice.first)
                     }
                 }
             }
 
-            let clubVideos = shots.filter { $0.setup.club == club }
+            let clubVideos: [ShotRecord] = shots.filter { $0.setup.club == club }
             if !clubVideos.isEmpty {
-                let tempos: [TempoCorrection.Effective] = clubVideos.compactMap { TempoCorrection.effective($0, videos: allShots) }
-                var headlineCount: [String: (n: Int, drill: String, first: Int)] = [:]
+                var headlineCount: [String: HeadlineEntry] = [:]
                 var estimates: [SpeedEstimator.Range] = []
                 for (i, s) in clubVideos.enumerated() {
                     guard let m = s.metrics else { continue }
-                    let headline: String, drill: String
+                    let fb: CoachFeedback
                     if let c = s.coach {
-                        headline = c.headline
-                        drill = c.drill
+                        fb = c
                     } else {
-                        let tempo = TempoCorrection.effective(s, videos: allShots)
-                        let f = RuleCoach.feedback(setup: s.setup, metrics: TempoCorrection.coachMetrics(m, tempo), simLink: s.simLink)
-                        headline = f.headline
-                        drill = f.drill
+                        let t = TempoCorrection.effective(s, videos: allShots)
+                        fb = RuleCoach.feedback(setup: s.setup, metrics: TempoCorrection.coachMetrics(m, t), simLink: s.simLink)
                     }
-                    var e = headlineCount[headline] ?? (n: 0, drill: drill, first: i)
+                    var e: HeadlineEntry = headlineCount[fb.headline] ?? (n: 0, fb: fb, first: i)
                     e.n += 1
-                    headlineCount[headline] = e
+                    headlineCount[fb.headline] = e
                     if let c = SpeedEstimator.estimate(for: s, videos: allShots, sims: allSims, profileDriverCarry: profileDriverCarry)?.carry {
                         estimates.append(c)
                     }
                 }
                 let headlines = headlineCount.sorted { (a, b) -> Bool in
                     a.value.n != b.value.n ? a.value.n > b.value.n : a.value.first < b.value.first
-                }
-                var tempoPart: TempoPart?
-                if !tempos.isEmpty {
-                    let back: Double = tempos.map(\.backswing).reduce(0, +)
-                    let down: Double = tempos.map(\.downswing).reduce(0, +)
-                    let n = Double(tempos.count)
-                    let device = tempos.filter { $0.source == .device }.count
-                    tempoPart = TempoPart(backswing: back / n, downswing: down / n, ratio: back / down,
-                                          device: device, video: tempos.count - device)
                 }
                 var estimated: (lo: Double, hi: Double, n: Int)?
                 if !estimates.isEmpty {
@@ -204,20 +298,142 @@ struct DailyReport: Equatable {
                     estimated = (lo: lo, hi: hi, n: estimates.count)
                 }
                 let headlineList: [Headline] = headlines.map { Headline(text: $0.key, count: $0.value.n) }
-                out.video = VideoPart(count: clubVideos.count, tempo: tempoPart, estimatedCarry: estimated, headlines: headlineList)
-                if let top = headlines.first(where: { h in !notIssue.contains { h.key.contains($0) } }) {
+                out.video = VideoPart(count: clubVideos.count, tempo: tempo(of: clubVideos, all: allShots),
+                                      estimatedCarry: estimated, headlines: headlineList)
+                for (title, v) in headlines where isIssue(title) {
+                    if out.coach.count >= 3 { break }
+                    if out.coach.contains(where: { $0.title == title }) { continue }
+                    let item = CoachItem(title: title, source: "影片", severity: nil,
+                                         evidence: Array(v.fb.evidence.prefix(3)),
+                                         drill: v.fb.drill.isEmpty ? [] : [v.fb.drill],
+                                         target: v.fb.retestMetric.isEmpty ? nil : v.fb.retestMetric, count: v.n)
+                    out.coach.append(item)
+                }
+                if let top = headlines.first(where: { isIssue($0.key) }) {
                     let weight = 100 * top.value.n + clubVideos.count
                     if weight > focusWeight {
                         focusWeight = weight
-                        focus = Focus(club: club, title: top.key, how: top.value.drill)
+                        focus = Focus(club: club, title: top.key, how: top.value.fb.drill)
                     }
                 }
             }
+            out.equipment = Array(out.equipment.prefix(3))
             clubDays.append(out)
         }
 
-        return DailyReport(day: start, videoCount: shots.count, simSessions: sims.count,
-                           simShots: sims.flatMap(\.activeShots).count, clubs: clubDays, focus: focus)
+        var report = DailyReport(day: start, videoCount: shots.count, simSessions: sims.count,
+                                 simShots: sims.flatMap(\.activeShots).count, clubs: clubDays, focus: focus)
+        report.summary = summaryLines(report)
+        report.menu = practiceMenu(report)
+        return report
+    }
+
+    // MARK: - 比較、總評、菜單
+
+    struct CompareItem: Equatable, Identifiable {
+        var label: String
+        var text: String
+        /// true 變好、false 變差、nil 差不多
+        var better: Bool?
+        var id: String { label }
+    }
+
+    private static func signed(_ v: Double, digits: Int, unit: String = "") -> String {
+        let shown = String(format: "%.\(digits)f", abs(v))
+        if (Double(shown) ?? 0) == 0 { return "持平" }
+        return (v > 0 ? "+" : "−") + shown + unit
+    }
+
+    /// 跟這支桿上一次練習比
+    static func compareItems(_ c: ClubDay) -> [CompareItem] {
+        guard let p = c.previous else { return [] }
+        var out: [CompareItem] = []
+        if let today = c.sim?.carry, let before = p.carry {
+            let d = today - before
+            out.append(CompareItem(label: "Carry", text: signed(d, digits: 0, unit: " 碼"), better: abs(d) < 2 ? nil : d > 0))
+        }
+        if let today = c.sim?.smash, let before = p.smash {
+            let d = today - before
+            out.append(CompareItem(label: "擊球效率", text: signed(d, digits: 2), better: abs(d) < 0.01 ? nil : d > 0))
+        }
+        if let today = c.sim?.carrySpread, let before = p.carrySpread {
+            let d = today - before
+            out.append(CompareItem(label: "落點差距", text: signed(d, digits: 0, unit: " 碼"), better: abs(d) < 3 ? nil : d < 0))
+        }
+        if let ratio = c.video?.tempo?.ratio, let before = p.ratio {
+            let closer = abs(ratio - 3) - abs(before - 3)
+            out.append(CompareItem(label: "節奏比", text: String(format: "%.1f → %.1f", before, ratio),
+                                   better: abs(closer) < 0.15 ? nil : closer < 0))
+        }
+        return out
+    }
+
+    /// 「12/10」
+    static func shortDay(_ day: Date) -> String {
+        let c = Calendar.current.dateComponents([.month, .day], from: day)
+        return "\(c.month ?? 0)/\(c.day ?? 0)"
+    }
+
+    /// 今日總評：練了什麼、做得好的、最該處理的
+    static func summaryLines(_ r: DailyReport) -> [String] {
+        var lines: [String] = []
+        var parts: [String] = []
+        if r.simShots > 0 { parts.append("模擬器 \(r.simShots) 球") }
+        if r.videoCount > 0 { parts.append("揮桿影片 \(r.videoCount) 支") }
+        lines.append("今天練了 \(r.clubs.count) 支桿（\(r.clubs.map(\.name).joined(separator: "、"))），\(parts.joined(separator: "、"))。")
+
+        var good: [String] = []
+        for c in r.clubs {
+            for it in compareItems(c) where it.better == true {
+                good.append("\(c.name) \(it.label)比上次 \(it.text)")
+            }
+            if let t = c.video?.tempo, t.ratio >= 2.7, t.ratio <= 3.3, !good.contains(where: { $0.hasPrefix("\(c.name) 節奏") }) {
+                good.append(String(format: "%@ 節奏 %.1f : 1 很穩", c.name, t.ratio))
+            }
+            if c.sim != nil && !c.coach.contains(where: { $0.source == "模擬器" }) {
+                good.append("\(c.name) 模擬器數據都在正常範圍")
+            }
+        }
+        if !good.isEmpty { lines.append("做得好：\(good.prefix(3).joined(separator: "；"))。") }
+
+        if let f = r.focus {
+            let count = r.clubs.first { $0.club == f.club }?.coach.first { $0.title == f.title }?.count ?? 1
+            let times = count > 1 ? "（今天出現 \(count) 次）" : ""
+            lines.append("最需要處理：\(ClubNames.display(f.club))的「\(f.title)」\(times)，下次練習先從這裡開始。")
+        } else {
+            lines.append("今天沒有明顯的問題，下次可以維持同樣的準備流程，多記錄幾球確認穩定度。")
+        }
+        return lines
+    }
+
+    /// 下次練習菜單：暖身 → 先改今天的重點 → 其他桿 → 用同一支桿測試
+    static func practiceMenu(_ r: DailyReport) -> [MenuStep] {
+        var steps = [MenuStep(title: "暖身", detail: "挖起桿或短鐵，七成力量，先找回擊球感覺", balls: "10 球")]
+        let focusClub = r.clubs.first { $0.club == r.focus?.club }
+        let focusItem = focusClub?.coach.first { $0.title == r.focus?.title } ?? focusClub?.coach.first
+        if let fc = focusClub, let fi = focusItem {
+            let detail = fi.drill.isEmpty ? "放慢速度，專心改這一點" : fi.drill.joined(separator: "；")
+            steps.append(MenuStep(title: "\(fc.name)：\(fi.title)", detail: detail, balls: "20 球"))
+        }
+        for c in r.clubs where steps.count < 4 && c.club != focusClub?.club {
+            guard let item = c.coach.first(where: { $0.severity != .low }) ?? c.coach.first, let drill = item.drill.first else { continue }
+            steps.append(MenuStep(title: "\(c.name)：\(item.title)", detail: drill, balls: "10–15 球"))
+        }
+        if let fc = focusClub, let fi = focusItem {
+            let look = fi.target.map { "「\($0)」" } ?? "數字有沒有比今天好"
+            steps.append(MenuStep(title: "測試：\(fc.name)", detail: "正常揮桿，看\(look)", balls: "10 球"))
+        } else {
+            steps.append(MenuStep(title: "測試", detail: "每支桿正常揮 5 球，比較和今天的 Carry 與落點差距", balls: "每支 5 球"))
+        }
+        return steps
+    }
+
+    static func equipmentLabel(_ k: EquipmentNote.Kind) -> String {
+        switch k {
+        case .try: return "可以試"
+        case .avoid: return "先不要"
+        case .later: return "之後再考慮"
+        }
     }
 
     // MARK: - 版面用
@@ -280,8 +496,10 @@ struct DailyReport: Equatable {
     }
 
     static func simLine(_ s: SimPart) -> String {
-        let nums = [s.clubSpeed.map { "桿速 \(n0($0)) mph" }, s.ballSpeed.map { "球速 \(n0($0)) mph" }, s.smash.map { String(format: "Smash %.2f", $0) }]
-            .compactMap { $0 }
+        var nums: [String] = []
+        if let v = s.clubSpeed { nums.append("桿速 \(n0(v)) mph") }
+        if let v = s.ballSpeed { nums.append("球速 \(n0(v)) mph") }
+        if let v = s.smash { nums.append(String(format: "擊球效率 %.2f", v)) }
         return "模擬器 \(s.shots) 球" + nums.map { "・\($0)" }.joined() + (s.ballFlight.map { "・主要球路 \($0)" } ?? "")
     }
 
@@ -301,9 +519,9 @@ struct DailyReport: Equatable {
             .compactMap { $0 }.joined(separator: "・")
     }
 
-    /// 純文字版（分享到 Line、複製、存 PDF 用）
+    /// 純文字版（分享到 Line、複製用）
     var text: String {
-        var out = ["⛳ 練習報告 \(Self.label(day))", "\(summary)｜球桿：\(clubs.map(\.name).joined(separator: "、"))"]
+        var out = ["⛳ 練習報告 \(Self.label(day))", "", "【今日總評】"] + summary
         if let f = focus {
             out += ["", "【今天最該先改】\(f.title)（\(ClubNames.display(f.club))）"]
             if let how = f.how { out.append("下次練習：\(how)") }
@@ -311,13 +529,24 @@ struct DailyReport: Equatable {
         for c in clubs {
             out += ["", "■ \(c.name)"]
             out += Self.distanceLines(c).map { "・\($0)" }
-            if let s = c.sim {
-                out.append("・" + Self.simLine(s))
-                if !s.issues.isEmpty { out.append("・模擬器看到的問題：" + s.issues.joined(separator: "；")) }
+            if let s = c.sim { out.append("・" + Self.simLine(s)) }
+            if let v = c.video { out.append("・" + Self.videoLine(v)) }
+            let cmp = Self.compareItems(c)
+            if let p = c.previous, !cmp.isEmpty {
+                out.append("・比上次（\(Self.shortDay(p.day))）：" + cmp.map { "\($0.label) \($0.text)" }.joined(separator: "、"))
             }
-            if let v = c.video {
-                out.append("・" + Self.videoLine(v))
-                if let h = Self.headlineLine(v) { out.append("・" + h) }
+            for it in c.coach {
+                out.append("▸ \(it.title)（\(it.source)\(it.count > 1 ? "，\(it.count) 次" : "")）")
+                if !it.evidence.isEmpty { out.append("  依據：" + it.evidence.joined(separator: "；")) }
+                if !it.drill.isEmpty { out.append("  練習：" + it.drill.joined(separator: "；")) }
+                if let t = it.target { out.append("  下次檢查：\(t)") }
+            }
+            for e in c.equipment { out.append("・器材（\(Self.equipmentLabel(e.kind))）：\(e.text)") }
+        }
+        if !menu.isEmpty {
+            out += ["", "【下次練習菜單】"]
+            for (i, m) in menu.enumerated() {
+                out.append("\(i + 1). \(m.title)\(m.balls.map { "（\($0)）" } ?? "")：\(m.detail)")
             }
         }
         out += ["", "—— 高球教練 App"]
