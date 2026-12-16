@@ -18,19 +18,13 @@ struct Insights {
         var id: String { club }
     }
 
-    struct TempoSummary {
-        var videos: Int
-        var backswing: Double
-        var downswing: Double
-        var ratio: Double { backswing / downswing }
-    }
-
     /// 樣本少於這個球數時，不做比對
     static let minShotsForComparison = 5
 
     var totalShots: Int
     var clubs: [Club]
-    var tempo: TempoSummary?
+    /// 歷史影片節奏平均，每個機位一組（只收目前分析方法或有自填設備數據的影片）
+    var tempo: [TempoCorrection.History]
     var comparisons: [String]
 
     private struct Tagged {
@@ -106,15 +100,7 @@ struct Insights {
             return da != db ? da : a.shots > b.shots
         }
 
-        let timed = videos.compactMap { v -> (Double, Double)? in
-            guard let b = v.metrics?.backswingSeconds, let d = v.metrics?.downswingSeconds, b > 0, d > 0 else { return nil }
-            return (b, d)
-        }
-        let tempo = timed.isEmpty ? nil : TempoSummary(
-            videos: timed.count,
-            backswing: timed.map(\.0).reduce(0, +) / Double(timed.count),
-            downswing: timed.map(\.1).reduce(0, +) / Double(timed.count)
-        )
+        let tempo = CameraAngle.allCases.compactMap { TempoCorrection.history(videos, cameraAngle: $0) }
 
         var comparisons: [String] = []
         if let profile, profile.isFilled, !tagged.isEmpty {
@@ -150,8 +136,11 @@ struct Insights {
     }
 
     /// 給 AI 的數據側寫摘要
-    var lines: [String] {
-        if totalShots == 0 && tempo == nil { return ["（還沒有累積數據）"] }
+    var lines: [String] { lines(withTempo: true) }
+
+    /// - Parameter withTempo: 分析單一揮桿時，節奏另外以「你平常的節奏」處理，這裡就不放
+    func lines(withTempo: Bool) -> [String] {
+        if totalShots == 0 && (!withTempo || tempo.isEmpty) { return ["（還沒有累積數據）"] }
         var out = clubs.map { c -> String in
             var parts = ["\(c.shots) 球"]
             if let v = c.clubSpeed { parts.append(String(format: "桿速 %.0f mph", v)) }
@@ -161,8 +150,10 @@ struct Insights {
             if let d = c.dominantFlight { parts.append("最常見球路 \(d.name)（\(Int((d.share * 100).rounded()))%）") }
             return "\(c.club)：\(parts.joined(separator: "、"))"
         }
-        if let t = tempo {
-            out.append(String(format: "揮桿節奏（%d 支影片平均）：上桿 %.2f 秒／下桿 %.2f 秒，%.2f : 1", t.videos, t.backswing, t.downswing, t.ratio))
+        if withTempo {
+            for t in tempo {
+                out.append(String(format: "歷史影片節奏平均（僅供參考）：%@，上桿 %.2f 秒／下桿 %.2f 秒，%.2f : 1", t.summary, t.backswing, t.downswing, t.ratio))
+            }
         }
         out += comparisons.map { "自述對照：\($0)" }
         return out
@@ -173,11 +164,15 @@ struct Insights {
 struct PlayerBackground {
     var profile: [String]
     var insights: [String]
+    /// 這一球節奏的來源（寫在這一球的數據旁邊，不放進背景）
+    var shotTempo: [String] = []
+    /// 你平常的節奏（歷史影片平均，只供比較快慢）
+    var tempoHistory: [String] = []
 
-    static func current(profile: PlayerProfile?, sims: [SimSession], videos: [ShotRecord]) -> PlayerBackground {
+    static func current(profile: PlayerProfile?, sims: [SimSession], videos: [ShotRecord], withTempo: Bool = true) -> PlayerBackground {
         PlayerBackground(
             profile: profile?.lines ?? ["（未填寫球友檔案）"],
-            insights: Insights.compute(sessions: sims, videos: videos, profile: profile).lines
+            insights: Insights.compute(sessions: sims, videos: videos, profile: profile).lines(withTempo: withTempo)
         )
     }
 }

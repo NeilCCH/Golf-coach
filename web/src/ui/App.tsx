@@ -153,7 +153,7 @@ export function App() {
       screen = <Capture setup={setup} onFinished={(blob, fps) => addShot(blob, "camera", fps)} />;
       break;
     case "profile":
-      screen = <Profile setup={setup} onSetupChange={setSetup} simSessions={simSessions} videoShots={shots} />;
+      screen = <Profile onPatchShot={actions.patch} setup={setup} onSetupChange={setSetup} simSessions={simSessions} videoShots={shots} />;
       break;
     case "club":
       screen = <ClubRecords club={route.club} shots={shots} simSessions={simSessions} onDelete={actions.remove} />;

@@ -1,7 +1,7 @@
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { extractKeyframes, extractPose } from "../analysis/poseExtractor";
-import { analyzeSwing } from "../analysis/swingAnalyzer";
+import { extractKeyframes } from "../analysis/poseExtractor";
+import { analyzeShotVideo } from "../analysis/analyzeShot";
 import { requestCoachFeedback, type Keyframe } from "../coach/client";
 import { getVideo, settings } from "../storage/db";
 import {
@@ -11,7 +11,6 @@ import {
   handednessLabel,
   hasSwing,
   playbackSpeedLabel,
-  playbackTimeScale,
   sourceLabel,
   type CameraAngle,
   type CoachFeedback,
@@ -28,7 +27,7 @@ import { ruleCoach } from "../coach/rules";
 import { buildSharePrompt, jpegFile } from "../coach/share";
 import { shiftText, toCm } from "../analysis/units";
 import { clubKind, clubKindLabel, clubMismatch } from "../analysis/clubGuess";
-import { effectiveTempo, isTempoIssue, MIN_PAIRS, tempoCorrection, tempoSourceLine, validDeviceTempo, withEffectiveTempo, type EffectiveTempo } from "../analysis/tempo";
+import { effectiveTempo, isTempoIssue, MIN_PAIRS, tempoCorrection, shotTempoLines, tempoHistoryLines, validDeviceTempo, withEffectiveTempo, type EffectiveTempo } from "../analysis/tempo";
 import { estimateSpeed, linkableSessions, TORSO_METERS, type SpeedEstimate } from "../speed/estimate";
 import type { DeviceTempo, SimLink } from "../types";
 
@@ -93,10 +92,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
     setError(undefined);
     setProgress(0);
     try {
-      // 已知錄影影格率時照實際影格率取樣，避免重複分析同一格
-      const samplesPerSecond = shot.recordedFrameRate ? Math.min(60, Math.round(shot.recordedFrameRate)) : 60;
-      const sequence = await extractPose(blob, { samplesPerSecond, onProgress: setProgress });
-      const metrics = analyzeSwing(sequence, playbackTimeScale[shot.playbackSpeed]);
+      const metrics = await analyzeShotVideo(shot, blob, setProgress);
       await actions.patch(shot.id, { metrics, coach: undefined, coachedAt: undefined });
     } catch (e) {
       setError(e instanceof Error ? `分析失敗：${e.message}` : "分析失敗。");
@@ -111,7 +107,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
     setCoaching(true);
     try {
       const keyframes = await keyframesFor(metrics);
-      const coach = await requestCoachFeedback(settings.apiKey, shot.setup, metrics, shot.playbackSpeed, keyframes, coachLines());
+      const coach = await requestCoachFeedback(settings.apiKey, shot.setup, metrics, shot.playbackSpeed, keyframes, coachLines(), tempoNotes());
       await actions.patch(shot.id, { coach, coachedAt: Date.now() });
     } catch (e) {
       setError(e instanceof Error ? e.message : "AI 教練判斷失敗。");
@@ -121,7 +117,14 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
   };
 
   const tempo = effectiveTempo(shot, videoShots);
-  const coachLines = () => [...tempoSourceLine(tempo), ...simLinkLines(shot.simLink), ...backgroundLines(playerBackground(simSessions, videoShots))];
+  /** 球友背景：模擬器對照、你平常的節奏（歷史平均，只供比較）、自述與累積數據 */
+  const coachLines = () => [
+    ...simLinkLines(shot.simLink),
+    ...tempoHistoryLines(shot, tempo, videoShots),
+    ...backgroundLines(playerBackground(simSessions, videoShots, { withTempo: false })),
+  ];
+  /** 這一球節奏的來源，放在這一球的數據旁邊 */
+  const tempoNotes = () => shotTempoLines(shot, tempo);
 
   /** 關鍵畫格（依設定決定要不要附） */
   const keyframesFor = async (metrics: SwingMetrics): Promise<Keyframe[]> => {
@@ -141,7 +144,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
 
   const copyPrompt = async (metrics: SwingMetrics) => {
     try {
-      await navigator.clipboard.writeText(buildSharePrompt(shot.setup, metrics, shot.playbackSpeed, 0, coachLines()));
+      await navigator.clipboard.writeText(buildSharePrompt(shot.setup, metrics, shot.playbackSpeed, 0, coachLines(), tempoNotes()));
       setCopiedPrompt(true);
       setTimeout(() => setCopiedPrompt(false), 2500);
     } catch {
@@ -155,7 +158,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
     setSharing(true);
     try {
       const frames = await keyframesFor(metrics);
-      const text = buildSharePrompt(shot.setup, metrics, shot.playbackSpeed, frames.length, coachLines());
+      const text = buildSharePrompt(shot.setup, metrics, shot.playbackSpeed, frames.length, coachLines(), tempoNotes());
       await navigator.clipboard.writeText(text).catch(() => undefined);
       const files = frames.map((f, i) => jpegFile(f.jpegBase64, `${i + 1}-${f.label}.jpg`));
       if (navigator.share && (files.length === 0 || navigator.canShare?.({ files }))) {

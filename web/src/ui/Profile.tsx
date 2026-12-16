@@ -8,12 +8,16 @@ import {
 import {
   FLEX_OPTIONS, KICK_POINT_OPTIONS, headName, isWoodType, newBagClub, weightDirectionLabel, withHeadParts, type Adjustability, type BagClub, type ClubSpecs, type SimSession, type WeightDirection,
 } from "../sim/types";
-import { settings } from "../storage/db";
+import { getVideo, settings } from "../storage/db";
+import { historySummary, staleTempoShots } from "../analysis/tempo";
+import { analyzeShotVideo } from "../analysis/analyzeShot";
 import { CoachError } from "../coach/client";
 import { confidenceLabel, lookupClubSpecs, specsToAdjustability } from "../profile/specLookup";
 import { CLUBS, handednessLabel, type Handedness, type ShotRecord, type ShotSetup } from "../types";
 
 interface Props {
+  /** 批次重新分析舊影片時，只更新分析數據（不清掉 AI 教練的結果） */
+  onPatchShot: (id: string, change: Partial<ShotRecord>) => Promise<void>;
   setup: ShotSetup;
   onSetupChange: (s: ShotSetup) => void;
   simSessions: SimSession[];
@@ -65,7 +69,7 @@ function Multi<T extends string>({ options, value, onChange, label, hint }: {
 
 const asOptions = (list: string[]) => list.map((v) => ({ value: v, label: v }));
 
-export function Profile({ setup, onSetupChange, simSessions, videoShots }: Props) {
+export function Profile({ setup, onSetupChange, simSessions, videoShots, onPatchShot }: Props) {
   const [profile, setProfile] = useState<PlayerProfile>(() => settings.profile ?? emptyProfile(setup.handedness));
   const [profileSaved, setProfileSaved] = useState(false);
   const [bag, setBag] = useState<BagClub[]>(() => settings.bag);
@@ -98,6 +102,29 @@ export function Profile({ setup, onSetupChange, simSessions, videoShots }: Props
   const removeAvatar = () => {
     settings.avatar = undefined;
     setAvatar(undefined);
+  };
+
+  const stale = staleTempoShots(videoShots);
+  const [reanalyzing, setReanalyzing] = useState<{ done: number }>();
+  const [reanalyzeNote, setReanalyzeNote] = useState<string>();
+  const reanalyze = async () => {
+    const list = stale;
+    let failed = 0;
+    setReanalyzeNote(undefined);
+    setReanalyzing({ done: 0 });
+    for (const [i, shot] of list.entries()) {
+      try {
+        const blob = await getVideo(shot.id);
+        if (!blob) throw new Error("no video");
+        const metrics = await analyzeShotVideo(shot, blob);
+        await onPatchShot(shot.id, { metrics });
+      } catch {
+        failed++;
+      }
+      setReanalyzing({ done: i + 1 });
+    }
+    setReanalyzing(undefined);
+    setReanalyzeNote(failed ? `完成，${failed} 支找不到影片檔或分析失敗。` : "完成，平均已用新數據重算。");
   };
 
   const insights = useMemo(() => computeInsights(simSessions, videoShots, settings.profile), [simSessions, videoShots, profileSaved]);
@@ -226,7 +253,7 @@ export function Profile({ setup, onSetupChange, simSessions, videoShots }: Props
 
       <section class="card">
         <h2>3. App 從數據看到的你</h2>
-        {insights.totalShots === 0 && !insights.tempo && (
+        {insights.totalShots === 0 && insights.tempo.length === 0 && (
           <p class="muted">還沒有數據。輸入模擬器數據或分析揮桿影片後，這裡會自動整理你的特性。</p>
         )}
         {insights.clubs.length > 0 && (
@@ -247,12 +274,25 @@ export function Profile({ setup, onSetupChange, simSessions, videoShots }: Props
             </tbody>
           </table>
         )}
-        {insights.tempo && (
-          <p class="small">
-            揮桿節奏（{insights.tempo.videos} 支影片平均）：上桿 {insights.tempo.backswing.toFixed(2)} 秒／下桿 {insights.tempo.downswing.toFixed(2)} 秒，
-            <strong>{insights.tempo.ratio.toFixed(2)} : 1</strong>
+        {insights.tempo.map((t) => (
+          <p key={t.cameraAngle} class="small">
+            揮桿節奏（歷史影片平均）：{historySummary(t)}，上桿 {t.backswing.toFixed(2)} 秒／下桿 {t.downswing.toFixed(2)} 秒，
+            <strong>{t.ratio.toFixed(2)} : 1</strong>
           </p>
+        ))}
+        {insights.tempo.length > 0 && (
+          <p class="muted small">有自填設備數據的影片用設備值；只算目前分析方法的結果，疑似慢動作沒換算好的影片不列入。</p>
         )}
+        {stale.length > 0 && (
+          <div class="notice">
+            <span>
+              有 {stale.length} 支影片是用舊方法分析的，節奏秒數不準，沒有算進平均。
+              {reanalyzing ? ` 重新分析中…（${reanalyzing.done} / ${stale.length}）` : ""}
+            </span>
+            {!reanalyzing && <button type="button" class="link" onClick={reanalyze}>用新方法重新分析</button>}
+          </div>
+        )}
+        {reanalyzeNote && <p class="muted small">{reanalyzeNote}</p>}
         {insights.comparisons.length > 0 && (
           <>
             <h3 class="sub-h">你的感覺 vs. 數據</h3>

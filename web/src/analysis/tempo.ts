@@ -1,4 +1,5 @@
-import { hasCurrentTempo, type DeviceTempo, type ShotRecord, type SwingMetrics } from "../types";
+import { cameraAngleLabel, hasCurrentTempo, type CameraAngle, type DeviceTempo, type ShotRecord, type SwingMetrics } from "../types";
+import { clubOrder } from "../clubs";
 
 /**
  * 自填設備數據（手錶、感測器等量到的上桿／下桿秒數）比影片準：
@@ -77,13 +78,109 @@ export function withEffectiveTempo(metrics: SwingMetrics, tempo: EffectiveTempo 
   return { ...metrics, backswingSeconds: tempo.backswing, downswingSeconds: tempo.downswing, tempoRatio: tempo.ratio, issues };
 }
 
-export function tempoSourceLine(tempo: EffectiveTempo | undefined): string[] {
-  if (!tempo || tempo.source === "video") return [];
-  return [
-    tempo.source === "device"
-      ? "節奏數據來源：使用者自填的設備數據（以此為準，不使用影片量到的節奏）"
-      : `節奏數據來源：影片量測，已依 ${tempo.pairs} 球自填設備數據校正`,
+/** 差距超過這個比例就明講 */
+export const TEMPO_GAP = 0.15;
+/** 歷史平均至少要幾支影片才給教練看 */
+export const MIN_HISTORY = 3;
+
+const gap = (a: number, b: number) => Math.abs(a - b) / b;
+const s2 = (v: number) => v.toFixed(2);
+
+/**
+ * 寫在「這一球」數據旁邊的節奏來源。優先序：自填設備 > 依設備校正的影片 > 本支影片原始量測。
+ * 同一球的設備數據和影片量測差很多時，明講影片偵測可能有誤。
+ */
+export function shotTempoLines(shot: ShotRecord, tempo: EffectiveTempo | undefined): string[] {
+  if (!tempo) return [];
+  if (tempo.source === "device") {
+    const lines = ["節奏來源：使用者自填的設備數據（這一球，以此為準）"];
+    const m = shot.metrics;
+    if (m && hasCurrentTempo(m) && m.backswingSeconds && m.downswingSeconds) {
+      const videoRatio = m.backswingSeconds / m.downswingSeconds;
+      if (gap(m.backswingSeconds, tempo.backswing) > TEMPO_GAP || gap(videoRatio, tempo.ratio) > TEMPO_GAP) {
+        lines.push(
+          `注意：這一球的設備數據和影片量測差距超過 ${TEMPO_GAP * 100}%（影片量到上桿 ${s2(m.backswingSeconds)} 秒、下桿 ${s2(m.downswingSeconds)} 秒，${videoRatio.toFixed(1)} : 1），影片偵測可能有誤，請以設備數據為準。`,
+        );
+      }
+    }
+    return lines;
+  }
+  if (tempo.source === "corrected") return [`節奏來源：本支影片量測，已依 ${tempo.pairs} 球自填設備數據校正`];
+  return ["節奏來源：本支影片量測"];
+}
+
+export interface TempoHistory {
+  n: number;
+  backswing: number;
+  downswing: number;
+  ratio: number;
+  cameraAngle?: CameraAngle;
+  /** 每支桿幾支影片，依球袋順序 */
+  clubs: [string, number][];
+}
+
+/**
+ * 能算進歷史平均的影片節奏：有自填設備數據就用設備值；
+ * 否則只收目前分析方法、沒有「慢動作／節奏不可靠」提醒的影片。舊方法算的秒數不收。
+ */
+export function historyTempo(shot: ShotRecord, videoShots: ShotRecord[]): EffectiveTempo | undefined {
+  if (validDeviceTempo(shot.deviceTempo)) return effectiveTempo(shot, videoShots);
+  const m = shot.metrics;
+  if (!m || !hasCurrentTempo(m) || !m.backswingSeconds || !m.downswingSeconds || m.issues.some(isTempoIssue)) return undefined;
+  return effectiveTempo(shot, videoShots);
+}
+
+/** 同機位的歷史影片節奏平均（不含正在看的這一支） */
+export function tempoHistory(
+  videoShots: ShotRecord[],
+  opts: { excludeId?: string; cameraAngle?: CameraAngle } = {},
+): TempoHistory | undefined {
+  const used = videoShots
+    .filter((s) => s.id !== opts.excludeId && (!opts.cameraAngle || s.setup.cameraAngle === opts.cameraAngle))
+    .map((s) => ({ shot: s, tempo: historyTempo(s, videoShots) }))
+    .filter((v): v is { shot: ShotRecord; tempo: EffectiveTempo } => !!v.tempo);
+  if (used.length === 0) return undefined;
+  const backswing = used.reduce((a, v) => a + v.tempo.backswing, 0) / used.length;
+  const downswing = used.reduce((a, v) => a + v.tempo.downswing, 0) / used.length;
+  const counts = new Map<string, number>();
+  for (const v of used) counts.set(v.shot.setup.club, (counts.get(v.shot.setup.club) ?? 0) + 1);
+  return {
+    n: used.length,
+    backswing,
+    downswing,
+    ratio: backswing / downswing,
+    cameraAngle: opts.cameraAngle,
+    clubs: [...counts.entries()].sort((a, b) => clubOrder(a[0]) - clubOrder(b[0])),
+  };
+}
+
+/** 「4 支：1 號木 3、7 號木 1」 */
+export function historySummary(h: TempoHistory): string {
+  const angle = h.cameraAngle ? `${cameraAngleLabel[h.cameraAngle]}機位 ` : "";
+  return `${angle}${h.n} 支（${h.clubs.map(([c, n]) => `${c} ${n}`).join("、")}）`;
+}
+
+/**
+ * 放在球友背景的「你平常的節奏」：只用來比較快慢，不是這一球的數據。
+ * 至少 MIN_HISTORY 支同機位影片才給；這一球的節奏比和平常差超過 15% 時說出來。
+ */
+export function tempoHistoryLines(shot: ShotRecord, tempo: EffectiveTempo | undefined, videoShots: ShotRecord[]): string[] {
+  const h = tempoHistory(videoShots, { excludeId: shot.id, cameraAngle: shot.setup.cameraAngle });
+  if (!h || h.n < MIN_HISTORY) return [];
+  const lines = [
+    `你平常的節奏（歷史影片平均，僅供比較快慢，不是這一球）：${historySummary(h)}，上桿 ${s2(h.backswing)} 秒／下桿 ${s2(h.downswing)} 秒，${h.ratio.toFixed(1)} : 1`,
   ];
+  if (tempo && gap(tempo.ratio, h.ratio) > TEMPO_GAP) {
+    lines.push(
+      `這一球的節奏比 ${tempo.ratio.toFixed(1)} : 1，比平常的 ${h.ratio.toFixed(1)} : 1 ${tempo.ratio < h.ratio ? "低" : "高"}超過 ${TEMPO_GAP * 100}%（${tempo.ratio < h.ratio ? "轉換比平常急" : "上桿相對比平常慢"}）。`,
+    );
+  }
+  return lines;
+}
+
+/** 用舊方法分析、節奏秒數不可靠的影片（需要重新分析） */
+export function staleTempoShots(videoShots: ShotRecord[]): ShotRecord[] {
+  return videoShots.filter((s) => s.metrics && !hasCurrentTempo(s.metrics));
 }
 
 function median(values: number[]): number {

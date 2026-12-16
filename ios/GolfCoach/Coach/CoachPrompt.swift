@@ -28,7 +28,10 @@ enum CoachPrompt {
             "影片速度：\(playbackSpeed.label)（秒數已換算成真實時間）",
             "",
             "【姿勢偵測數據】",
-            "上桿時間：\(seconds(metrics.backswingSeconds))；下桿時間：\(seconds(metrics.downswingSeconds))；節奏比：\(metrics.tempoRatio.map { String(format: "%.1f : 1", $0) } ?? "無法計算")",
+            "這一球的上桿時間：\(seconds(metrics.backswingSeconds))；下桿時間：\(seconds(metrics.downswingSeconds))；節奏比：\(metrics.tempoRatio.map { String(format: "%.1f : 1", $0) } ?? "無法計算")",
+        ]
+        lines += background?.shotTempo ?? []
+        lines += [
             "軀幹相對垂直線角度：準備 \(degrees(metrics.torsoTiltAddress))、上桿頂點 \(degrees(metrics.torsoTiltTop))、擊球 \(degrees(metrics.torsoTiltImpact))",
             "準備到擊球的頭部位移（以軀幹長度為單位，x 正值為畫面右方、y 正值為向上）：x \(shift(metrics.headShiftX))、y \(shift(metrics.headShiftY))",
             "準備到擊球的骨盆位移（同上單位）：x \(shift(metrics.hipShiftX))、y \(shift(metrics.hipShiftY))",
@@ -38,7 +41,8 @@ enum CoachPrompt {
             lines += ["", "【這一球的模擬器數據】（與影片同一球，以實測為準）"] + simLines
         }
         if let background {
-            lines += ["", "【球友背景】（練習要避開身體限制；自述和數據不一致時以數據為準）"]
+            lines += ["", "【球友背景】（自述與過去累積的數據，供參考，不是這一球的數據；練習要避開身體限制；自述和數據不一致時以數據為準）"]
+            lines += background.tempoHistory
             lines += background.profile
             lines += background.insights.filter { !$0.hasPrefix("（") }
         }

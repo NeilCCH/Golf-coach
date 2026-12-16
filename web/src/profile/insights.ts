@@ -1,7 +1,8 @@
 import { classifyBallFlight } from "../sim/diagnose";
 import { idealRange } from "../sim/ranges";
 import { activeShots, average, isDriver, withDerived, type SimSession, type SimShot } from "../sim/types";
-import type { Handedness, ShotRecord } from "../types";
+import { CAMERA_ANGLES, type Handedness, type ShotRecord } from "../types";
+import { historySummary, tempoHistory, type TempoHistory } from "../analysis/tempo";
 import { MISS_OPTIONS, type Miss, type PlayerProfile } from "./types";
 
 /** 樣本少於這個球數時，比對結果只當參考 */
@@ -22,17 +23,12 @@ export interface ClubInsight {
   dominantFlight?: { name: string; share: number };
 }
 
-export interface TempoInsight {
-  videos: number;
-  backswing: number;
-  downswing: number;
-  ratio: number;
-}
 
 export interface Insights {
   totalShots: number;
   clubs: ClubInsight[];
-  tempo?: TempoInsight;
+  /** 歷史影片節奏平均，每個機位一組（只收目前分析方法或有自填設備數據的影片） */
+  tempo: TempoHistory[];
   /** 自述與數據的比對 */
   comparisons: string[];
 }
@@ -121,13 +117,7 @@ export function computeInsights(sessions: SimSession[], videos: ShotRecord[], pr
   // 依常見球袋順序：木桿在前、挖起桿在後；樣本多的排前面
   clubs.sort((a, b) => (isDriver(b.club) ? 1 : 0) - (isDriver(a.club) ? 1 : 0) || b.shots - a.shots);
 
-  const timed = videos.filter((v) => v.metrics?.backswingSeconds && v.metrics.downswingSeconds);
-  let tempo: TempoInsight | undefined;
-  if (timed.length) {
-    const backswing = timed.reduce((a, v) => a + v.metrics!.backswingSeconds!, 0) / timed.length;
-    const downswing = timed.reduce((a, v) => a + v.metrics!.downswingSeconds!, 0) / timed.length;
-    tempo = { videos: timed.length, backswing, downswing, ratio: backswing / downswing };
-  }
+  const tempo = CAMERA_ANGLES.map((angle) => tempoHistory(videos, { cameraAngle: angle })).filter((h): h is TempoHistory => !!h);
 
   const comparisons: string[] = [];
   if (profile?.updatedAt && tagged.length > 0) {
@@ -163,8 +153,9 @@ export function computeInsights(sessions: SimSession[], videos: ShotRecord[], pr
 }
 
 /** 給 AI 的數據側寫摘要 */
-export function insightLines(insights: Insights): string[] {
-  if (insights.totalShots === 0 && !insights.tempo) return ["（還沒有累積數據）"];
+export function insightLines(insights: Insights, opts: { withTempo?: boolean } = {}): string[] {
+  const withTempo = opts.withTempo ?? true;
+  if (insights.totalShots === 0 && (!withTempo || insights.tempo.length === 0)) return ["（還沒有累積數據）"];
   const lines = insights.clubs.map((c) => {
     const parts = [`${c.shots} 球`];
     if (c.clubSpeed !== undefined) parts.push(`桿速 ${c.clubSpeed.toFixed(0)} mph`);
@@ -174,9 +165,10 @@ export function insightLines(insights: Insights): string[] {
     if (c.dominantFlight) parts.push(`最常見球路 ${c.dominantFlight.name}（${Math.round(c.dominantFlight.share * 100)}%）`);
     return `${c.club}：${parts.join("、")}`;
   });
-  if (insights.tempo) {
-    const t = insights.tempo;
-    lines.push(`揮桿節奏（${t.videos} 支影片平均）：上桿 ${t.backswing.toFixed(2)} 秒／下桿 ${t.downswing.toFixed(2)} 秒，${t.ratio.toFixed(2)} : 1`);
+  if (withTempo) {
+    for (const t of insights.tempo) {
+      lines.push(`歷史影片節奏平均（僅供參考）：${historySummary(t)}，上桿 ${t.backswing.toFixed(2)} 秒／下桿 ${t.downswing.toFixed(2)} 秒，${t.ratio.toFixed(2)} : 1`);
+    }
   }
   for (const c of insights.comparisons) lines.push(`自述對照：${c}`);
   return lines;

@@ -19,8 +19,9 @@ export function buildSharePrompt(
   speed: PlaybackSpeed,
   frameCount: number,
   background: string[],
+  tempoNotes: string[] = [],
 ): string {
-  const context = buildContext(setup, metrics, speed, frameCount, background)
+  const context = buildContext(setup, metrics, speed, frameCount, background, tempoNotes)
     .replace(/以下是 \d+ 張關鍵畫格：$/, `附上 ${frameCount} 張關鍵畫格（依序為準備、上桿頂點、擊球附近、收桿）。`)
     .replace(/使用者選擇不傳送畫格，請只根據數據判斷，並調低 confidence。$/, "這次沒有附圖，請只根據數據判斷。");
   return `${SHARE_INSTRUCTIONS}\n\n${context}`;

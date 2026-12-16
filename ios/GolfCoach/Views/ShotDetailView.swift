@@ -205,10 +205,12 @@ struct ShotDetailView: View {
         }
     }
 
-    /// 球友背景，前面加上節奏數據的來源
+    /// 球友背景：這一球節奏的來源另外放在這一球的數據旁邊；歷史平均只當「你平常的節奏」比較快慢
     private func background(for shot: ShotRecord) -> PlayerBackground {
-        var b = PlayerBackground.current(profile: profileStore.profile, sims: sims.sessions, videos: store.shots)
-        b.profile = TempoCorrection.sourceLines(TempoCorrection.effective(shot, videos: store.shots)) + b.profile
+        var b = PlayerBackground.current(profile: profileStore.profile, sims: sims.sessions, videos: store.shots, withTempo: false)
+        let tempo = TempoCorrection.effective(shot, videos: store.shots)
+        b.shotTempo = TempoCorrection.shotLines(shot, tempo)
+        b.tempoHistory = TempoCorrection.historyLines(shot, tempo, videos: store.shots)
         return b
     }
 

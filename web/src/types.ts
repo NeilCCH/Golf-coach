@@ -6,6 +6,7 @@ export type PlaybackSpeed = "realTime" | "slow4x" | "slow8x";
 
 export const handednessLabel: Record<Handedness, string> = { right: "右手", left: "左手" };
 export const cameraAngleLabel: Record<CameraAngle, string> = { downTheLine: "後方（沿目標線）", faceOn: "正面" };
+export const CAMERA_ANGLES: CameraAngle[] = ["downTheLine", "faceOn"];
 export const sourceLabel: Record<VideoSource, string> = { camera: "App 內錄影", library: "相簿匯入" };
 export const playbackSpeedLabel: Record<PlaybackSpeed, string> = {
   realTime: "1 倍速（正常）",

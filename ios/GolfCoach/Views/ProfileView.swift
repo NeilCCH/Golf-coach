@@ -113,6 +113,9 @@ struct ProfileView: View {
     @State private var draft = PlayerProfile()
     @State private var showBag = false
     @State private var saved = false
+    @State private var reanalyzed: Int?
+    @State private var reanalyzeTotal = 0
+    @State private var reanalyzeNote: String?
 
     private var insights: Insights {
         Insights.compute(sessions: sims.sessions, videos: shots.shots, profile: profileStore.profile)
@@ -186,11 +189,25 @@ struct ProfileView: View {
         }
     }
 
+    /// 用目前的分析方法重跑舊影片（保留 AI 教練的結果）
+    private func reanalyze(_ list: [ShotRecord]) async {
+        reanalyzeNote = nil
+        reanalyzeTotal = list.count
+        reanalyzed = 0
+        var failed = 0
+        for shot in list {
+            do { try await shots.analyze(shot.id, keepCoach: true) } catch { failed += 1 }
+            reanalyzed = (reanalyzed ?? 0) + 1
+        }
+        reanalyzed = nil
+        reanalyzeNote = failed > 0 ? "完成，\(failed) 支找不到影片檔或分析失敗。" : "完成，平均已用新數據重算。"
+    }
+
     @ViewBuilder
     private var insightsSection: some View {
         let ins = insights
         Section {
-            if ins.totalShots == 0 && ins.tempo == nil {
+            if ins.totalShots == 0 && ins.tempo.isEmpty {
                 Text("還沒有數據。打模擬器、拍揮桿影片後，這裡會自動整理你的桿速、擊球效率、Carry、主要球路與節奏。")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -211,9 +228,33 @@ struct ProfileView: View {
                     .font(.subheadline)
                 }
             }
-            if let t = ins.tempo {
-                Text(String(format: "揮桿節奏（%d 支影片平均）：上桿 %.2f 秒／下桿 %.2f 秒，%.2f : 1", t.videos, t.backswing, t.downswing, t.ratio))
+            ForEach(ins.tempo, id: \.summary) { t in
+                Text(String(format: "揮桿節奏（歷史影片平均）：%@，上桿 %.2f 秒／下桿 %.2f 秒，%.2f : 1", t.summary, t.backswing, t.downswing, t.ratio))
                     .font(.subheadline)
+            }
+            if !ins.tempo.isEmpty {
+                Text("有自填設備數據的影片用設備值；只算目前分析方法的結果，疑似慢動作沒換算好的影片不列入。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            let stale = TempoCorrection.staleShots(shots.shots)
+            if !stale.isEmpty || reanalyzeNote != nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !stale.isEmpty {
+                        Text("有 \(stale.count) 支影片是用舊方法分析的，節奏秒數不準，沒有算進平均。")
+                            .font(.footnote)
+                        if let done = reanalyzed {
+                            ProgressView(value: Double(done), total: Double(max(reanalyzeTotal, 1))) {
+                                Text("重新分析中…（\(done) / \(reanalyzeTotal)）").font(.footnote)
+                            }
+                        } else {
+                            Button("用新方法重新分析") { Task { await reanalyze(stale) } }
+                                .font(.footnote.weight(.semibold))
+                        }
+                    }
+                    if let note = reanalyzeNote {
+                        Text(note).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
             }
             if !ins.comparisons.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {

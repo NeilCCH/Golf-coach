@@ -1,3 +1,4 @@
+import { ANALYZER_VERSION } from "../src/types";
 import { describe, expect, it } from "vitest";
 import { computeInsights, insightLines, parseCarryRange } from "../src/profile/insights";
 import { emptyProfile, profileLines } from "../src/profile/types";
@@ -43,11 +44,22 @@ describe("computeInsights", () => {
     expect(ins.comparisons.join("\n")).toContain("只有 0% 是這樣");
   });
 
-  it("averages tempo from analysed videos", () => {
-    const video = { metrics: { backswingSeconds: 0.93, downswingSeconds: 0.33 } } as never;
-    const ins = computeInsights([], [video, video], undefined);
-    expect(ins.tempo?.ratio).toBeCloseTo(2.82, 2);
-    expect(insightLines(ins).join("")).toContain("2 支影片平均");
+  it("averages tempo per camera angle, labelled as history only", () => {
+    const video = (id: string) => ({
+      id,
+      setup: { club: "1 號木", handedness: "right", cameraAngle: "faceOn", goal: "" },
+      metrics: { backswingSeconds: 0.93, downswingSeconds: 0.33, issues: [], analyzerVersion: ANALYZER_VERSION, phases: {}, validFrameRatio: 1, analyzedFrameCount: 1 },
+    }) as never;
+    const ins = computeInsights([], [video("a"), video("b")], undefined);
+    expect(ins.tempo[0].ratio).toBeCloseTo(2.82, 2);
+    const text = insightLines(ins).join("");
+    expect(text).toContain("歷史影片節奏平均（僅供參考）：正面機位 2 支（1 號木 2）");
+    expect(insightLines(ins, { withTempo: false }).join("")).not.toContain("節奏");
+  });
+
+  it("ignores videos analysed with the old tempo method", () => {
+    const old = { id: "o", setup: { club: "1 號木", cameraAngle: "faceOn" }, metrics: { backswingSeconds: 0.6, downswingSeconds: 0.3, issues: [] } } as never;
+    expect(computeInsights([], [old], undefined).tempo).toEqual([]);
   });
 });
 

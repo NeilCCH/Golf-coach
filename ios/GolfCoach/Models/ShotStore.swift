@@ -68,7 +68,8 @@ final class ShotStore: ObservableObject {
 
     // MARK: 分析
 
-    func analyze(_ shotID: UUID) async throws {
+    /// - Parameter keepCoach: 批次重新分析舊影片時保留 AI 教練的結果，只更新分析數據
+    func analyze(_ shotID: UUID, keepCoach: Bool = false) async throws {
         guard let shot = shot(id: shotID) else { return }
         analyzing.insert(shotID)
         analysisProgress[shotID] = 0
@@ -87,8 +88,10 @@ final class ShotStore: ObservableObject {
 
         guard var updated = self.shot(id: shotID) else { return }
         updated.metrics = metrics
-        updated.coach = nil
-        updated.coachedAt = nil
+        if !keepCoach {
+            updated.coach = nil
+            updated.coachedAt = nil
+        }
         update(updated)
     }
 

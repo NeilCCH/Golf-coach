@@ -20,8 +20,9 @@ export function buildRequestBody(
   speed: PlaybackSpeed,
   keyframes: Keyframe[],
   background: string[] = [],
+  tempoNotes: string[] = [],
 ) {
-  const content: unknown[] = [{ type: "text", text: buildContext(setup, metrics, speed, keyframes.length, background) }];
+  const content: unknown[] = [{ type: "text", text: buildContext(setup, metrics, speed, keyframes.length, background, tempoNotes) }];
   for (const k of keyframes) {
     content.push({ type: "text", text: `畫格：${k.label}（影片時間 ${k.videoTime.toFixed(2)} 秒）` });
     content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: k.jpegBase64 } });
@@ -48,8 +49,9 @@ export async function requestCoachFeedback(
   speed: PlaybackSpeed,
   keyframes: Keyframe[],
   background: string[] = [],
+  tempoNotes: string[] = [],
 ): Promise<CoachFeedback> {
-  return parseResponse(await callClaude(apiKey, buildRequestBody(setup, metrics, speed, keyframes, background)));
+  return parseResponse(await callClaude(apiKey, buildRequestBody(setup, metrics, speed, keyframes, background, tempoNotes)));
 }
 
 /** 呼叫 Messages API，處理重試與常見錯誤，回傳原始 JSON。 */

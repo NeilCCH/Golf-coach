@@ -25,6 +25,8 @@ export function buildContext(
   speed: PlaybackSpeed,
   frameCount: number,
   background: string[] = [],
+  /** 這一球節奏的來源（寫在這一球的數據旁邊，不放進背景） */
+  tempoNotes: string[] = [],
 ): string {
   const lines = [
     "【拍攝條件】",
@@ -32,14 +34,15 @@ export function buildContext(
     `影片速度：${playbackSpeedLabel[speed]}（秒數已換算成真實時間）`,
     "",
     "【姿勢偵測數據】",
-    `上桿時間：${sec(m.backswingSeconds)}；下桿時間：${sec(m.downswingSeconds)}；節奏比：${m.tempoRatio === undefined ? "無法計算" : `${m.tempoRatio.toFixed(1)} : 1`}`,
+    `這一球的上桿時間：${sec(m.backswingSeconds)}；下桿時間：${sec(m.downswingSeconds)}；節奏比：${m.tempoRatio === undefined ? "無法計算" : `${m.tempoRatio.toFixed(1)} : 1`}`,
+    ...tempoNotes,
     `軀幹相對垂直線角度：準備 ${deg(m.torsoTiltAddress)}、上桿頂點 ${deg(m.torsoTiltTop)}、擊球 ${deg(m.torsoTiltImpact)}`,
     `準備到擊球的頭部位移（以軀幹長度為單位，x 正值為畫面右方、y 正值為向上）：x ${shift(m.headShiftX)}、y ${shift(m.headShiftY)}`,
     `準備到擊球的骨盆位移（同上單位）：x ${shift(m.hipShiftX)}、y ${shift(m.hipShiftY)}`,
     `有效偵測畫格比例：${Math.round(m.validFrameRatio * 100)}%（共分析 ${m.analyzedFrameCount} 格）`,
   ];
   if (m.issues.length) lines.push(`資料品質提醒：${m.issues.join("；")}`);
-  if (background.length) lines.push("", "【球友背景（自述與過去的模擬器數據，供參考）】", ...background);
+  if (background.length) lines.push("", "【球友背景（自述與過去累積的數據，供參考；不是這一球的數據）】", ...background);
   lines.push("");
   lines.push(frameCount > 0 ? `以下是 ${frameCount} 張關鍵畫格：` : "使用者選擇不傳送畫格，請只根據數據判斷，並調低 confidence。");
   return lines.join("\n");
