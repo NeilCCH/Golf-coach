@@ -272,3 +272,19 @@ button.hero { border: 0; width: 100%; text-align: left; cursor: pointer; font: i
   box-shadow: 0 6px 18px rgba(15, 20, 30, .25);
 }
 .page:has(~ .fab-home) { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
+
+/* 紀錄：模擬器／實際揮桿 → 球桿 → 每一筆，點開才看得到 */
+.records { display: flex; flex-direction: column; gap: 10px; }
+.group { background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+.group summary {
+  list-style: none; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 14px 0 16px; cursor: pointer;
+}
+.group summary::-webkit-details-marker { display: none; }
+.group summary strong { font-size: 16px; }
+.group .chevron { color: var(--muted); transition: transform .15s; flex-shrink: 0; }
+.group[open] > summary .chevron { transform: rotate(90deg); }
+.group-body { padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+.group.nested { border-radius: 12px; background: var(--bg, #f4f3ef); border-color: transparent; }
+.group.nested summary { min-height: 46px; }
+.group.nested summary strong { font-size: 15px; }
+.group.nested .group-body { padding: 0 6px 6px; }

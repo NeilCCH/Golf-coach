@@ -18,6 +18,8 @@ struct HomeView: View {
     @State private var setupAsk: SetupAsk?
     @State private var afterSetup: SetupAsk?
     @State private var showPicker = false
+    /// 紀錄分類展開狀態；看完一筆返回時維持原樣
+    @State private var openGroups: Set<String> = []
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -85,31 +87,50 @@ struct HomeView: View {
                     }
                 }
 
-                if !sims.sessions.isEmpty {
-                    Section("模擬器紀錄") {
-                        ForEach(sims.sessions) { session in
-                            NavigationLink(value: SimRoute(id: session.id)) {
-                                SimSessionRow(session: session)
-                            }
-                        }
-                        .onDelete { indexSet in
-                            indexSet.map { sims.sessions[$0].id }.forEach(sims.delete)
-                        }
-                    }
-                }
-
-                Section("揮桿紀錄") {
-                    if store.shots.isEmpty {
+                Section("紀錄") {
+                    if store.shots.isEmpty && sims.sessions.isEmpty {
                         Text("還沒有紀錄。先拍一球或上傳一支影片。")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(store.shots) { shot in
-                        NavigationLink(value: shot.id) {
-                            ShotRow(shot: shot)
+                    if !sims.sessions.isEmpty {
+                        DisclosureGroup(isExpanded: expanded("sim")) {
+                            ForEach(ShotSetup.groupedByClub(sims.sessions, club: \.club), id: \.club) { group in
+                                DisclosureGroup(isExpanded: expanded("sim:\(group.club)")) {
+                                    ForEach(group.items) { session in
+                                        NavigationLink(value: SimRoute(id: session.id)) {
+                                            SimSessionRow(session: session)
+                                        }
+                                    }
+                                    .onDelete { indexSet in
+                                        indexSet.map { group.items[$0].id }.forEach(sims.delete)
+                                    }
+                                } label: {
+                                    GroupLabel(title: group.club, count: "\(group.items.count) 場", font: .subheadline.weight(.semibold))
+                                }
+                            }
+                        } label: {
+                            GroupLabel(title: "模擬器", count: "\(sims.sessions.count) 場", font: .headline)
                         }
                     }
-                    .onDelete { indexSet in
-                        indexSet.map { store.shots[$0] }.forEach(store.delete)
+                    if !store.shots.isEmpty {
+                        DisclosureGroup(isExpanded: expanded("video")) {
+                            ForEach(ShotSetup.groupedByClub(store.shots, club: \.setup.club), id: \.club) { group in
+                                DisclosureGroup(isExpanded: expanded("video:\(group.club)")) {
+                                    ForEach(group.items) { shot in
+                                        NavigationLink(value: shot.id) {
+                                            ShotRow(shot: shot)
+                                        }
+                                    }
+                                    .onDelete { indexSet in
+                                        indexSet.map { group.items[$0] }.forEach(store.delete)
+                                    }
+                                } label: {
+                                    GroupLabel(title: group.club, count: "\(group.items.count) 支", font: .subheadline.weight(.semibold))
+                                }
+                            }
+                        } label: {
+                            GroupLabel(title: "實際揮桿（影片）", count: "\(store.shots.count) 支", font: .headline)
+                        }
                     }
                 }
             }
@@ -186,6 +207,15 @@ struct HomeView: View {
         }
     }
 
+    private func expanded(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { openGroups.contains(id) },
+            set: { open in
+                if open { openGroups.insert(id) } else { openGroups.remove(id) }
+            }
+        )
+    }
+
     private func importVideo(_ item: PhotosPickerItem) async {
         importing = true
         defer {
@@ -209,6 +239,20 @@ struct SimRoute: Hashable {
     let id: UUID
 }
 
+struct GroupLabel: View {
+    let title: String
+    let count: String
+    let font: Font
+
+    var body: some View {
+        HStack {
+            Text(title).font(font)
+            Spacer()
+            Text(count).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct SimSessionRow: View {
     let session: SimSession
 
@@ -216,11 +260,10 @@ struct SimSessionRow: View {
         let analysis = SimDiagnose.analyze(session)
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(session.club).font(.headline)
-                Text("模擬器・\(analysis.shots.count) 球").font(.caption).foregroundStyle(.secondary)
-                Spacer()
                 Text(session.createdAt, format: .dateTime.month().day().hour().minute())
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(analysis.shots.count) 球").font(.caption).foregroundStyle(.secondary)
             }
             if let first = session.coach?.summary ?? analysis.diagnoses.first?.title {
                 Text(first).font(.subheadline).lineLimit(2)
@@ -316,11 +359,10 @@ struct ShotRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(shot.setup.club).font(.headline)
-                Text(shot.source.label).font(.caption).foregroundStyle(.secondary)
-                Spacer()
                 Text(shot.createdAt, format: .dateTime.month().day().hour().minute())
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(shot.source.label).font(.caption).foregroundStyle(.secondary)
             }
             if let coach = shot.coach {
                 Text(coach.headline).font(.subheadline).foregroundStyle(Theme.amber)
