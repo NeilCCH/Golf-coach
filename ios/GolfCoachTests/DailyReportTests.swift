@@ -58,4 +58,30 @@ final class DailyReportTests: XCTestCase {
         let past = DailyReport.build(day: earlier, shots: shots, sims: sims)
         XCTAssertEqual(try XCTUnwrap(past.clubs.first { $0.club == "1 號木" }?.history.carry), 185, accuracy: 1e-9)
     }
+
+    func testLayoutHelpers() throws {
+        let sims = [sim("1 號木", day, [200, 210, 220]), sim("1 號木", earlier, [180, 190]), sim("7 號鐵", day, [150])]
+        let shots = [video("1 號木", day, device: DeviceTempo(backswing: 0.89, downswing: 0.31)), video("1 號木", day)]
+        let r = DailyReport.build(day: day, shots: shots, sims: sims)
+        XCTAssertEqual(DailyReport.dayParts(day).big, "12.16")
+        XCTAssertTrue(DailyReport.dayParts(day).sub.hasPrefix("2026 年・"))
+        XCTAssertEqual(DailyReport.carryDelta(r.clubs[0]), 10)
+        XCTAssertNil(DailyReport.carryDelta(r.clubs[1]), "7 號鐵只有今天的球，沒有累積可比")
+        XCTAssertEqual(r.clubs[0].history.clubSpeed, 100)
+        XCTAssertEqual(DailyReport.tempoSource(try XCTUnwrap(r.clubs[0].video?.tempo)), "自填設備 1 支、影片量測 1 支")
+        let points = DailyReport.keyPoints(r.clubs[0], excluding: r.focus?.title)
+        XCTAssertLessThanOrEqual(points.count, 4)
+        if let focus = r.focus?.title { XCTAssertFalse(points.contains(focus)) }
+    }
+
+    @MainActor
+    func testPDFUsesTheA4Layout() throws {
+        let sims = [sim("1 號木", day, [200, 210, 220]), sim("7 號鐵", day, [150])]
+        let r = DailyReport.build(day: day, shots: [video("1 號木", day)], sims: sims)
+        let url = try XCTUnwrap(ReportPDF.make(r))
+        let data = try Data(contentsOf: url)
+        XCTAssertEqual(String(decoding: data.prefix(4), as: UTF8.self), "%PDF")
+        XCTAssertGreaterThan(data.count, 2000)
+    }
 }
+

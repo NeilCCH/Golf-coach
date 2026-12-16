@@ -8,6 +8,9 @@ struct DailyReport: Equatable {
         var total: Double?
         /// 有 Carry 的球數
         var shots: Int
+        var clubSpeed: Double? = nil
+        var ballSpeed: Double? = nil
+        var smash: Double? = nil
     }
 
     struct SimPart: Equatable {
@@ -93,7 +96,10 @@ struct DailyReport: Equatable {
     private static let notIssue = ["正常範圍", "需要重拍"]
 
     private static func distance(_ shots: [SimShot]) -> Distance {
-        Distance(carry: SimMath.average(shots, .carry), total: SimMath.average(shots, .total), shots: shots.filter { $0[.carry] != nil }.count)
+        Distance(carry: SimMath.average(shots, .carry), total: SimMath.average(shots, .total),
+                 shots: shots.filter { $0[.carry] != nil }.count,
+                 clubSpeed: SimMath.average(shots, .clubSpeed), ballSpeed: SimMath.average(shots, .ballSpeed),
+                 smash: SimMath.average(shots, .smash))
     }
 
     static func build(day: Date, shots allShots: [ShotRecord], sims allSims: [SimSession], profileDriverCarry: String? = nil) -> DailyReport {
@@ -110,9 +116,11 @@ struct DailyReport: Equatable {
         var focus: Focus?
         var focusWeight = 0
 
-        let clubDays = clubs.map { club -> ClubDay in
-            var out = ClubDay(club: club, name: ClubNames.display(club), sim: nil, video: nil,
-                              history: distance(allSims.filter { $0.club == club && $0.createdAt < end }.flatMap(\.activeShots)))
+        // 用一般迴圈而不是 map 閉包：閉包太長時編譯器推不出型別
+        var clubDays: [ClubDay] = []
+        for club in clubs {
+            let historyShots: [SimShot] = allSims.filter { $0.club == club && $0.createdAt < end }.flatMap(\.activeShots)
+            var out = ClubDay(club: club, name: ClubNames.display(club), sim: nil, video: nil, history: distance(historyShots))
 
             let clubSims = sims.filter { $0.club == club }
             if !clubSims.isEmpty {
@@ -129,8 +137,11 @@ struct DailyReport: Equatable {
                         seen += 1
                     }
                 }
-                let issues = issueCount.sorted {
-                    ($0.value.high ? 0 : 1, -$0.value.n, $0.value.first) < ($1.value.high ? 0 : 1, -$1.value.n, $1.value.first)
+                // 嚴重的在前，再依出現次數、先出現的在前
+                let issues = issueCount.sorted { (a, b) -> Bool in
+                    if a.value.high != b.value.high { return a.value.high }
+                    if a.value.n != b.value.n { return a.value.n > b.value.n }
+                    return a.value.first < b.value.first
                 }
                 out.sim = SimPart(
                     sessions: clubSims.count, shots: simShots.count,
@@ -151,7 +162,7 @@ struct DailyReport: Equatable {
 
             let clubVideos = shots.filter { $0.setup.club == club }
             if !clubVideos.isEmpty {
-                let tempos = clubVideos.compactMap { TempoCorrection.effective($0, videos: allShots) }
+                let tempos: [TempoCorrection.Effective] = clubVideos.compactMap { TempoCorrection.effective($0, videos: allShots) }
                 var headlineCount: [String: (n: Int, drill: String, first: Int)] = [:]
                 var estimates: [SpeedEstimator.Range] = []
                 for (i, s) in clubVideos.enumerated() {
@@ -173,24 +184,27 @@ struct DailyReport: Equatable {
                         estimates.append(c)
                     }
                 }
-                let headlines = headlineCount.sorted { ($1.value.n, $0.value.first) < ($0.value.n, $1.value.first) }
-                let n = Double(tempos.count)
-                out.video = VideoPart(
-                    count: clubVideos.count,
-                    tempo: tempos.isEmpty ? nil : TempoPart(
-                        backswing: tempos.map(\.backswing).reduce(0, +) / n,
-                        downswing: tempos.map(\.downswing).reduce(0, +) / n,
-                        ratio: tempos.map(\.backswing).reduce(0, +) / tempos.map(\.downswing).reduce(0, +),
-                        device: tempos.filter { $0.source == .device }.count,
-                        video: tempos.filter { $0.source != .device }.count
-                    ),
-                    estimatedCarry: estimates.isEmpty ? nil : (
-                        lo: estimates.map(\.lo).reduce(0, +) / Double(estimates.count),
-                        hi: estimates.map(\.hi).reduce(0, +) / Double(estimates.count),
-                        n: estimates.count
-                    ),
-                    headlines: headlines.map { Headline(text: $0.key, count: $0.value.n) }
-                )
+                let headlines = headlineCount.sorted { (a, b) -> Bool in
+                    a.value.n != b.value.n ? a.value.n > b.value.n : a.value.first < b.value.first
+                }
+                var tempoPart: TempoPart?
+                if !tempos.isEmpty {
+                    let back: Double = tempos.map(\.backswing).reduce(0, +)
+                    let down: Double = tempos.map(\.downswing).reduce(0, +)
+                    let n = Double(tempos.count)
+                    let device = tempos.filter { $0.source == .device }.count
+                    tempoPart = TempoPart(backswing: back / n, downswing: down / n, ratio: back / down,
+                                          device: device, video: tempos.count - device)
+                }
+                var estimated: (lo: Double, hi: Double, n: Int)?
+                if !estimates.isEmpty {
+                    let n = Double(estimates.count)
+                    let lo: Double = estimates.map(\.lo).reduce(0, +) / n
+                    let hi: Double = estimates.map(\.hi).reduce(0, +) / n
+                    estimated = (lo: lo, hi: hi, n: estimates.count)
+                }
+                let headlineList: [Headline] = headlines.map { Headline(text: $0.key, count: $0.value.n) }
+                out.video = VideoPart(count: clubVideos.count, tempo: tempoPart, estimatedCarry: estimated, headlines: headlineList)
                 if let top = headlines.first(where: { h in !notIssue.contains { h.key.contains($0) } }) {
                     let weight = 100 * top.value.n + clubVideos.count
                     if weight > focusWeight {
@@ -199,11 +213,50 @@ struct DailyReport: Equatable {
                     }
                 }
             }
-            return out
+            clubDays.append(out)
         }
 
         return DailyReport(day: start, videoCount: shots.count, simSessions: sims.count,
                            simShots: sims.flatMap(\.activeShots).count, clubs: clubDays, focus: focus)
+    }
+
+    // MARK: - 版面用
+
+    /// 報告抬頭：「12.16」與「2026 年・星期三」
+    static func dayParts(_ day: Date) -> (big: String, sub: String) {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_TW")
+        f.dateFormat = "EEEE"
+        return (String(format: "%d.%02d", c.month ?? 0, c.day ?? 0), "\(c.year ?? 0) 年・\(f.string(from: day))")
+    }
+
+    /// 今天平均 Carry 比累積平均多幾碼（累積有比今天更多球才算）
+    static func carryDelta(_ c: ClubDay) -> Int? {
+        guard let s = c.sim, let today = s.carry, let hist = c.history.carry, c.history.shots > s.shots else { return nil }
+        return Int((today - hist).rounded())
+    }
+
+    /// 累積平均要不要顯示（累積比今天多球才有意義）
+    static func showsHistory(_ c: ClubDay) -> Bool {
+        c.history.carry != nil && c.history.shots > (c.sim?.shots ?? 0)
+    }
+
+    static func tempoSource(_ t: TempoPart) -> String {
+        if t.device > 0 && t.video > 0 { return "自填設備 \(t.device) 支、影片量測 \(t.video) 支" }
+        return t.device > 0 ? "自填設備數據（以此為準）" : "影片量測"
+    }
+
+    /// 動作重點：影片教練結論 + 模擬器看到的問題，最多 4 條，不重複今天的重點
+    static func keyPoints(_ c: ClubDay, excluding focus: String? = nil) -> [String] {
+        let video = (c.video?.headlines ?? [])
+            .filter { h in !notIssue.contains { h.text.contains($0) } }
+            .map { $0.count > 1 ? "\($0.text) ×\($0.count)" : $0.text }
+        var out: [String] = []
+        for p in video + (c.sim?.issues ?? []) where p != focus && !out.contains(p) {
+            out.append(p)
+        }
+        return Array(out.prefix(4))
     }
 
     // MARK: - 文字

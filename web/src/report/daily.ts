@@ -29,6 +29,9 @@ export interface Distance {
   total?: number;
   /** 有 Carry 的球數 */
   shots: number;
+  clubSpeed?: number;
+  ballSpeed?: number;
+  smash?: number;
 }
 
 export interface ClubDay {
@@ -76,7 +79,14 @@ function simShotsOf(sessions: SimSession[]): SimShot[] {
 }
 
 function distanceOf(shots: SimShot[]): Distance {
-  return { carry: average(shots, "carry"), total: average(shots, "total"), shots: shots.filter((s) => s.carry !== undefined).length };
+  return {
+    carry: average(shots, "carry"),
+    total: average(shots, "total"),
+    shots: shots.filter((s) => s.carry !== undefined).length,
+    clubSpeed: average(shots, "clubSpeed"),
+    ballSpeed: average(shots, "ballSpeed"),
+    smash: average(shots, "smash"),
+  };
 }
 
 export function buildDailyReport(
@@ -197,6 +207,35 @@ export function buildDailyReport(
 }
 
 const n0 = (v: number) => v.toFixed(0);
+
+/** 報告抬頭用：「2026 年・星期三」與「12.16」 */
+export function dayParts(day: string): { big: string; sub: string } {
+  const [y, m, d] = day.split("-").map(Number);
+  const week = new Date(y, m - 1, d).toLocaleDateString("zh-TW", { weekday: "long" });
+  return { big: `${m}.${String(d).padStart(2, "0")}`, sub: `${y} 年・${week}` };
+}
+
+/** 今天平均 Carry 比累積平均多幾碼（累積有比今天更多球才算） */
+export function carryDelta(c: ClubDay): number | undefined {
+  if (c.sim?.carry === undefined || c.history.carry === undefined || c.history.shots <= c.sim.shots) return undefined;
+  return Math.round(c.sim.carry - c.history.carry);
+}
+
+/** 節奏來源一句話 */
+export function tempoSource(t: NonNullable<ClubDay["video"]>["tempo"]): string {
+  if (!t) return "";
+  if (t.device && t.video) return `自填設備 ${t.device} 支、影片量測 ${t.video} 支`;
+  return t.device ? "自填設備數據（以此為準）" : "影片量測";
+}
+
+/** 動作重點：影片教練結論 + 模擬器看到的問題，最多 4 條 */
+export function keyPoints(c: ClubDay): string[] {
+  const pts = [
+    ...(c.video?.headlines ?? []).filter((h) => !NOT_ISSUE.some((x) => h.text.includes(x))).map((h) => (h.count > 1 ? `${h.text} ×${h.count}` : h.text)),
+    ...(c.sim?.issues ?? []),
+  ];
+  return [...new Set(pts)].slice(0, 4);
+}
 
 /** 一支桿的距離摘要：「今天 Carry 205 碼（Total 228）・累積平均 Carry 201 碼（32 球）」 */
 export function distanceLines(c: ClubDay): string[] {

@@ -1,5 +1,17 @@
 import { useMemo, useState } from "preact/hooks";
-import { buildDailyReport, dayKey, dayLabel, distanceLines, practiceDays, reportText } from "../report/daily";
+import {
+  buildDailyReport,
+  carryDelta,
+  dayKey,
+  dayLabel,
+  dayParts,
+  keyPoints,
+  practiceDays,
+  reportText,
+  tempoSource,
+  type ClubDay,
+  type DailyReport as Report,
+} from "../report/daily";
 import type { SimSession } from "../sim/types";
 import { settings } from "../storage/db";
 import type { ShotRecord } from "../types";
@@ -11,10 +23,21 @@ interface Props {
   simSessions: SimSession[];
 }
 
-/** 每日練習報告：一鍵分享到 Line、複製文字或存成 PDF */
+const n0 = (v?: number) => (v === undefined ? "—" : v.toFixed(0));
+const n1 = (v?: number) => (v === undefined ? "—" : v.toFixed(1));
+const n2 = (v?: number) => (v === undefined ? "—" : v.toFixed(2));
+
+const Chevron = ({ dir }: { dir: "left" | "right" }) => (
+  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d={dir === "left" ? "M15 18l-6-6 6-6" : "M9 6l6 6-6 6"} />
+  </svg>
+);
+
+/** 每日練習報告：畫面是手機版面，列印／存 PDF 時換成 A4 版面 */
 export function DailyReport({ day: wanted, shots, simSessions }: Props) {
   const days = practiceDays(shots, simSessions);
-  const day = wanted ?? (days.includes(dayKey(Date.now())) ? dayKey(Date.now()) : days[0]);
+  const today = dayKey(Date.now());
+  const day = wanted ?? (days.includes(today) ? today : days[0]);
   const report = useMemo(
     () => (day ? buildDailyReport(day, shots, simSessions, settings.profile?.driverCarry) : undefined),
     [day, shots, simSessions],
@@ -24,112 +47,300 @@ export function DailyReport({ day: wanted, shots, simSessions }: Props) {
   const go = (d: string | undefined) => d && (location.hash = `#/report/${d}`);
 
   const text = () => (report ? reportText(report) : "");
-  const share = async () => {
-    setNote(undefined);
-    if (navigator.share) {
-      await navigator.share({ title: `練習報告 ${day}`, text: text() }).catch(() => undefined);
-    } else {
-      await copy();
-    }
-  };
   const copy = async () => {
     await navigator.clipboard.writeText(text()).then(
       () => setNote("已複製，可以貼到 Line 或筆記。"),
       () => setNote("無法複製，請改用分享。"),
     );
   };
+  const share = async () => {
+    setNote(undefined);
+    if (navigator.share) await navigator.share({ title: `練習報告 ${day}`, text: text() }).catch(() => undefined);
+    else await copy();
+  };
 
+  if (!report || !day) {
+    return (
+      <div class="page">
+        <header class="header">
+          <a class="icon-button" href="#/" aria-label="返回首頁"><Chevron dir="left" /></a>
+          <h1 class="h-small grow">練習報告</h1>
+        </header>
+        <p class="muted">還沒有練習紀錄。拍幾球或輸入模擬器數據後，這裡會整理成報告。</p>
+      </div>
+    );
+  }
+
+  const parts = dayParts(day);
   return (
-    <div class="page report-page">
-      <header class="header no-print">
-        <a class="icon-button" href="#/" aria-label="返回首頁">
-          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-        </a>
-        <h1 class="h-small grow">練習報告</h1>
+    <div class="rp-wrap">
+      {/* 手機畫面 */}
+      <div class="rp no-print">
+        <header class="rp-hero">
+          <div class="rp-hero-bar">
+            <a class="rp-icon" href="#/" aria-label="返回首頁"><Chevron dir="left" /></a>
+            <label class="rp-day">
+              <span class="sr-only">選擇日期</span>
+              <select value={day} onChange={(e) => go(e.currentTarget.value)}>
+                {days.map((d) => <option key={d} value={d}>{dayLabel(d)}{d === today ? " 今天" : ""}</option>)}
+              </select>
+            </label>
+            <button type="button" class="rp-icon" aria-label="前一次練習" disabled={index >= days.length - 1} onClick={() => go(days[index + 1])}><Chevron dir="left" /></button>
+            <button type="button" class="rp-icon" aria-label="後一次練習" disabled={index <= 0} onClick={() => go(days[index - 1])}><Chevron dir="right" /></button>
+          </div>
+          <p class="rp-kicker">每日練習報告</p>
+          <div class="rp-date">
+            <h1 class="num">{parts.big}</h1>
+            <span>{parts.sub}</span>
+          </div>
+          <div class="rp-stats">
+            <Stat label="模擬器" value={report.simSessions} unit="場" />
+            <Stat label="球數" value={report.simShots} unit="球" />
+            <Stat label="影片" value={report.videoCount} unit="支" />
+          </div>
+        </header>
+
+        <div class="rp-body">
+          {report.focus && <Focus report={report} />}
+          {report.clubs.map((c) => <ClubCard key={c.club} c={c} focusTitle={report.focus?.club === c.club ? report.focus.title : undefined} />)}
+
+          <button type="button" class="button primary rp-share" onClick={share}>分享（Line 等）</button>
+          <div class="grid2">
+            <button type="button" class="button" onClick={copy}>複製文字</button>
+            <button type="button" class="button" onClick={() => print()}>存成 PDF</button>
+          </div>
+          {note && <p class="muted small">{note}</p>}
+          <p class="muted small">Carry 與 Total 以模擬器實測為準；只有影片時，距離由桿頭速度換算，僅供參考。</p>
+        </div>
+      </div>
+
+      {/* A4 列印／PDF */}
+      <PaperReport report={report} />
+    </div>
+  );
+}
+
+function Stat({ label, value, unit }: { label: string; value: number; unit: string }) {
+  return (
+    <div class="rp-stat">
+      <span>{label}</span>
+      <b class="num">{value}<small>{unit}</small></b>
+    </div>
+  );
+}
+
+function Focus({ report }: { report: Report }) {
+  const f = report.focus!;
+  return (
+    <section class="rp-focus">
+      <p class="rp-focus-kicker">今天最該先改</p>
+      <h2>{f.title}</h2>
+      <p class="rp-focus-club">{report.clubs.find((c) => c.club === f.club)?.name}</p>
+      {f.how && <p>下次練習：{f.how}</p>}
+    </section>
+  );
+}
+
+function Delta({ c }: { c: ClubDay }) {
+  const d = carryDelta(c);
+  if (d === undefined) return null;
+  return <span class={`rp-delta num ${d < 0 ? "down" : ""}`}>{d > 0 ? `+${d}` : d} 碼</span>;
+}
+
+function TempoBar({ t }: { t: NonNullable<NonNullable<ClubDay["video"]>["tempo"]> }) {
+  return (
+    <div class="rp-tempo">
+      <div class="rp-tempo-bar">
+        <div style={{ flex: t.backswing }}>上桿 <b class="num">{t.backswing.toFixed(2)}</b></div>
+        <div style={{ flex: t.downswing }}><b class="num">{t.downswing.toFixed(2)}</b></div>
+      </div>
+      <p class="rp-tempo-note">
+        節奏比 <b class="num">{t.ratio.toFixed(1)} : 1</b>（理想約 3 : 1）・{tempoSource(t)}
+      </p>
+    </div>
+  );
+}
+
+/** 今天的距離：模擬器實測，沒有就用影片換算範圍 */
+function distance(c: ClubDay): { carry: string; total?: string; estimated: boolean } | undefined {
+  if (c.sim?.carry !== undefined) return { carry: n0(c.sim.carry), total: c.sim.total !== undefined ? n0(c.sim.total) : undefined, estimated: false };
+  const e = c.video?.estimatedCarry;
+  if (e) return { carry: `${n0(e.lo)}–${n0(e.hi)}`, estimated: true };
+  return undefined;
+}
+
+function ClubCard({ c, focusTitle }: { c: ClubDay; focusTitle?: string }) {
+  const dist = distance(c);
+  const meta = [c.sim && `模擬器 ${c.sim.shots} 球`, c.video && `影片 ${c.video.count} 支`].filter(Boolean).join("・");
+  const showHistory = c.history.carry !== undefined && c.history.shots > (c.sim?.shots ?? 0);
+  const points = keyPoints(c).filter((p) => p !== focusTitle);
+  return (
+    <section class="rp-club">
+      <div class="rp-club-head">
+        <ClubArt club={c.club} size={40} />
+        <div class="grow">
+          <h2>{c.name}</h2>
+          <p>{meta}</p>
+        </div>
+        <Delta c={c} />
+      </div>
+
+      {dist && (
+        <div class="rp-dist">
+          <div>
+            <span>{dist.estimated ? "估計 Carry" : "今天 Carry"}</span>
+            <b class="num">{dist.carry}<small>碼</small></b>
+            {showHistory && <small>累積平均 {n0(c.history.carry)}</small>}
+            {dist.estimated && <small>影片換算，僅供參考</small>}
+          </div>
+          {dist.total && (
+            <div>
+              <span>今天 Total</span>
+              <b class="num">{dist.total}<small>碼</small></b>
+              {showHistory && c.history.total !== undefined && <small>累積平均 {n0(c.history.total)}</small>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {c.sim && (
+        <div class="rp-nums">
+          <div><b class="num">{n1(c.sim.clubSpeed)}</b>桿頭 mph</div>
+          <div><b class="num">{n1(c.sim.ballSpeed)}</b>球速 mph</div>
+          <div><b class="num">{n2(c.sim.smash)}</b>擊球效率</div>
+        </div>
+      )}
+      {c.sim?.ballFlight && <p class="rp-line">主要球路：{c.sim.ballFlight}</p>}
+
+      {c.video?.tempo ? <TempoBar t={c.video.tempo} /> : c.video && <p class="rp-line">揮桿影片尚未分析</p>}
+
+      {points.length > 0 && (
+        <ul class="rp-points">
+          {points.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** A4 版面（只在列印／存 PDF 時出現） */
+function PaperReport({ report }: { report: Report }) {
+  const parts = dayParts(report.day);
+  return (
+    <article class="rpa print-only">
+      <header class="rpa-head">
+        <div class="rpa-brand">
+          <span><b>高球教練</b>DAILY PRACTICE REPORT</span>
+          <span class="num">No. {report.day.replaceAll("-", "")}</span>
+        </div>
+        <div class="rpa-rule" />
+        <div class="rpa-title">
+          <div>
+            <p>今天練了什麼</p>
+            <h1>每日練習報告</h1>
+          </div>
+          <div class="rpa-date">
+            <b class="num">{parts.big}</b>
+            <span>{parts.sub}</span>
+          </div>
+        </div>
       </header>
 
-      {!report ? (
-        <p class="muted">還沒有練習紀錄。拍幾球或輸入模擬器數據後，這裡會整理成報告。</p>
-      ) : (
-        <>
-          <div class="row day-nav no-print">
-            <button type="button" class="icon-button" aria-label="前一次練習" disabled={index >= days.length - 1} onClick={() => go(days[index + 1])}>
-              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-            </button>
-            <select class="grow" value={day} aria-label="選擇日期" onChange={(e) => go(e.currentTarget.value)}>
-              {days.map((d) => <option key={d} value={d}>{dayLabel(d)}{d === dayKey(Date.now()) ? " 今天" : ""}</option>)}
-            </select>
-            <button type="button" class="icon-button" aria-label="後一次練習" disabled={index <= 0} onClick={() => go(days[index - 1])}>
-              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6" /></svg>
-            </button>
-          </div>
+      <section class="rpa-stats">
+        <div><span>模擬器</span><b class="num">{report.simSessions}<small>場</small></b></div>
+        <div><span>模擬器球數</span><b class="num">{report.simShots}<small>球</small></b></div>
+        <div><span>揮桿影片</span><b class="num">{report.videoCount}<small>支</small></b></div>
+        <div><span>練習球桿</span><b class="num">{report.clubs.length}<small>支</small></b></div>
+      </section>
 
-          <section class="card report">
-            <p class="muted small">練習報告</p>
-            <h2 class="report-title">{dayLabel(report.day)}</h2>
-            <p class="small">
-              {[report.videoCount && `揮桿影片 ${report.videoCount} 支`, report.simSessions && `模擬器 ${report.simSessions} 場 ${report.simShots} 球`].filter(Boolean).join("・")}
-            </p>
-
-            {report.focus && (
-              <div class="report-focus">
-                <p class="small amber">今天最該先改</p>
-                <strong>{report.focus.title}</strong>
-                <small class="muted">{report.clubs.find((c) => c.club === report.focus!.club)?.name}</small>
-                {report.focus.how && <p class="small">下次練習：{report.focus.how}</p>}
-              </div>
-            )}
-
-            {report.clubs.map((c) => (
-              <div key={c.club} class="report-club">
-                <div class="report-club-head">
-                  <ClubArt club={c.club} size={44} />
-                  <h3>{c.name}</h3>
-                </div>
-                {distanceLines(c).map((l) => <p key={l} class="report-distance">{l}</p>)}
-                <ul class="small">
-                  {c.sim && (
-                    <li>
-                      模擬器 {c.sim.shots} 球
-                      {[
-                        c.sim.clubSpeed !== undefined && `桿速 ${c.sim.clubSpeed.toFixed(0)} mph`,
-                        c.sim.ballSpeed !== undefined && `球速 ${c.sim.ballSpeed.toFixed(0)} mph`,
-                        c.sim.smash !== undefined && `Smash ${c.sim.smash.toFixed(2)}`,
-                      ].filter(Boolean).map((t) => `・${t}`).join("")}
-                      {c.sim.ballFlight && `・主要球路 ${c.sim.ballFlight}`}
-                    </li>
-                  )}
-                  {c.sim?.issues.length ? <li>模擬器看到的問題：{c.sim.issues.join("；")}</li> : null}
-                  {c.video && (
-                    <li>
-                      揮桿影片 {c.video.count} 支
-                      {c.video.tempo
-                        ? `・節奏 ${c.video.tempo.ratio.toFixed(1)} : 1（上桿 ${c.video.tempo.backswing.toFixed(2)} 秒／下桿 ${c.video.tempo.downswing.toFixed(2)} 秒，${
-                            c.video.tempo.device && c.video.tempo.video
-                              ? `自填設備 ${c.video.tempo.device} 支、影片 ${c.video.tempo.video} 支`
-                              : c.video.tempo.device ? "自填設備數據" : "影片估計"
-                          }）`
-                        : "（尚未分析）"}
-                    </li>
-                  )}
-                  {c.video?.headlines.length ? (
-                    <li>動作重點：{c.video.headlines.slice(0, 3).map((h) => (h.count > 1 ? `${h.text} ×${h.count}` : h.text)).join("；")}</li>
-                  ) : null}
-                </ul>
-              </div>
-            ))}
-            <p class="muted small print-only">—— 高球教練 App</p>
-          </section>
-
-          <div class="grid2 no-print">
-            <button type="button" class="button primary" onClick={share}>分享（Line 等）</button>
-            <button type="button" class="button" onClick={copy}>複製文字</button>
-          </div>
-          <button type="button" class="button no-print" onClick={() => print()}>存成 PDF／列印</button>
-          {note && <p class="muted small no-print">{note}</p>}
-          <p class="muted small no-print">距離：有模擬器數據時用實測平均；只有影片時用揮速換算的範圍，僅供參考。</p>
-        </>
+      {report.focus && (
+        <section class="rpa-focus">
+          <p>今天最該先改・{report.clubs.find((c) => c.club === report.focus!.club)?.name}</p>
+          <h2>{report.focus.title}</h2>
+          {report.focus.how && <div>下次練習：{report.focus.how}</div>}
+        </section>
       )}
-    </div>
+
+      {report.clubs.map((c) => <PaperClub key={c.club} c={c} focusTitle={report.focus?.club === c.club ? report.focus.title : undefined} />)}
+
+      <footer class="rpa-foot">
+        <p>Carry 與 Total 以模擬器實測為準；只有影片時，距離由桿頭速度換算，僅供參考。節奏有自填設備數據時以自填為準。</p>
+        <b>高球教練</b>
+      </footer>
+    </article>
+  );
+}
+
+function PaperClub({ c, focusTitle }: { c: ClubDay; focusTitle?: string }) {
+  const dist = distance(c);
+  const meta = [c.sim && `模擬器 ${c.sim.sessions} 場・${c.sim.shots} 球`, c.video && `影片 ${c.video.count} 支`].filter(Boolean).join("・");
+  const showHistory = c.history.carry !== undefined && c.history.shots > (c.sim?.shots ?? 0);
+  const points = keyPoints(c).filter((p) => p !== focusTitle);
+  const today = c.sim?.carry;
+  const hist = showHistory ? c.history.carry : undefined;
+  const scale = Math.max(today ?? 0, hist ?? 0) * 1.15 || 1;
+  return (
+    <section class="rpa-club">
+      <div class="rpa-club-head">
+        <ClubArt club={c.club} size={56} />
+        <div class="grow">
+          <h2>{c.name}</h2>
+          <p>{meta}</p>
+        </div>
+        {dist && (
+          <div class="rpa-big">
+            <div><span>{dist.estimated ? "估計 Carry" : "今天平均 Carry"}</span><b class="num">{dist.carry}<small>碼</small></b></div>
+            {dist.total && <div><span>Total</span><b class="num light">{dist.total}<small>碼</small></b></div>}
+          </div>
+        )}
+      </div>
+
+      {today !== undefined && hist !== undefined && (
+        <div class="rpa-compare">
+          <span>累積平均 {n0(hist)} 碼（{c.history.shots} 球）</span>
+          <div class="rpa-track">
+            <div class="hist" style={{ width: `${(hist / scale) * 100}%` }} />
+            <div class="today" style={{ width: `${(today / scale) * 100}%` }} />
+          </div>
+          <Delta c={c} />
+        </div>
+      )}
+
+      <div class="rpa-cols">
+        {c.sim && (
+          <div>
+            <h3>模擬器實測</h3>
+            <table class="rpa-table">
+              <thead>
+                <tr><th scope="col">項目</th><th scope="col">今天</th><th scope="col">累積</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">桿頭速度 mph</th><td class="num">{n1(c.sim.clubSpeed)}</td><td class="num">{n1(c.history.clubSpeed)}</td></tr>
+                <tr><th scope="row">球速 mph</th><td class="num">{n1(c.sim.ballSpeed)}</td><td class="num">{n1(c.history.ballSpeed)}</td></tr>
+                <tr><th scope="row">擊球效率</th><td class="num">{n2(c.sim.smash)}</td><td class="num">{n2(c.history.smash)}</td></tr>
+                <tr><th scope="row">Carry 最遠最近差</th><td class="num">{c.sim.carrySpread !== undefined ? `${n0(c.sim.carrySpread)} 碼` : "—"}</td><td class="num">—</td></tr>
+              </tbody>
+            </table>
+            {c.sim.ballFlight && <p class="rpa-line">主要球路：{c.sim.ballFlight}</p>}
+          </div>
+        )}
+        {(c.video || points.length > 0) && (
+          <div>
+            {c.video && (
+              <>
+                <h3>揮桿節奏</h3>
+                {c.video.tempo ? <TempoBar t={c.video.tempo} /> : <p class="rpa-line">揮桿影片尚未分析</p>}
+              </>
+            )}
+            {points.length > 0 && (
+              <>
+                <h3>動作重點</h3>
+                <ul>{points.map((p) => <li key={p}>{p}</li>)}</ul>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }

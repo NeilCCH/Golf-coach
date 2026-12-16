@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDailyReport, dayKey, practiceDays, reportText } from "../src/report/daily";
+import { buildDailyReport, carryDelta, dayKey, dayParts, keyPoints, practiceDays, reportText, tempoSource } from "../src/report/daily";
 import type { SimSession } from "../src/sim/types";
 import { ANALYZER_VERSION, type ShotRecord } from "../src/types";
 
@@ -52,5 +52,16 @@ describe("daily report", () => {
     expect(text).toContain("今天平均 Carry 210 碼、Total 230 碼（最遠最近差 20 碼）・模擬器實測");
     expect(text).toContain("這支桿累積平均 Carry 200 碼");
     expect(text).toContain("自填設備 1 支、影片 1 支");
+  });
+
+  it("gives the layout its date, carry gain, tempo source and key points", () => {
+    expect(dayParts(dayKey(day))).toEqual({ big: "12.16", sub: "2026 年・星期三" });
+    const r = buildDailyReport(dayKey(day), shots, sims);
+    const driver = r.clubs[0];
+    expect(carryDelta(driver)).toBe(10);
+    expect(driver.history.clubSpeed).toBe(100);
+    expect(carryDelta(r.clubs[1])).toBeUndefined(); // 7 號鐵只有今天的球
+    expect(tempoSource(driver.video?.tempo)).toBe("自填設備 1 支、影片量測 1 支");
+    expect(keyPoints(driver).length).toBeLessThanOrEqual(4);
   });
 });
