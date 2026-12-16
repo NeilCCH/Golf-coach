@@ -56,28 +56,6 @@ struct ShotSetup: Codable, Equatable {
         clubs.contains(current) ? clubs : [current] + clubs
     }
     static let goals = ["出球方向", "擊球距離", "揮桿節奏", "姿勢穩定", "自由練習"]
-
-    /// 依球桿分組，照球袋順序（1 號木在前）；清單外的舊名稱放最後。組內保持原本順序（新的在前）。
-    static func groupedByClub<T>(_ items: [T], club: (T) -> String) -> [ClubGroup<T>] {
-        var groups: [ClubGroup<T>] = []
-        for item in items {
-            let c = club(item)
-            if let i = groups.firstIndex(where: { $0.club == c }) {
-                groups[i].items.append(item)
-            } else {
-                groups.append(ClubGroup(club: c, items: [item]))
-            }
-        }
-        let order = { (c: String) in clubs.firstIndex(of: c) ?? clubs.count }
-        return groups.enumerated()
-            .sorted { (order($0.element.club), $0.offset) < (order($1.element.club), $1.offset) }
-            .map(\.element)
-    }
-}
-
-struct ClubGroup<T> {
-    let club: String
-    var items: [T]
 }
 
 /// 影片對應到的模擬器那一球：所有模擬器欄位直接複製一份，場次刪掉也不會遺失。

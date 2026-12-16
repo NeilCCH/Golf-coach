@@ -182,7 +182,7 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
   return (
     <div class="page">
       <header class="header">
-        <a class="icon-button" href="#/" aria-label="返回首頁">
+        <a class="icon-button" href={`#/club/${encodeURIComponent(session.club)}`} aria-label={`返回${session.club}的紀錄`}>
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
         </a>
         <div class="grow">

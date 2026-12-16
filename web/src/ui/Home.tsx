@@ -1,12 +1,12 @@
-import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { CLUBS, clubOptions, GOALS, cameraAngleLabel, handednessLabel, sourceLabel } from "../types";
+import { clubOptions, GOALS, cameraAngleLabel, handednessLabel } from "../types";
 import type { CameraAngle, Handedness, ShotRecord, ShotSetup } from "../types";
 import { MAX_RECORDING_SECONDS } from "./Capture";
 import { PersonIcon } from "./Profile";
 import { settings } from "../storage/db";
-import { analyzeSession } from "../sim/diagnose";
-import { activeShots, average, type SimSession } from "../sim/types";
+import type { SimSession } from "../sim/types";
+import { clubDisplayName, clubOrder } from "../clubs";
+import { ClubArt } from "./ClubArt";
 
 interface Props {
   shots: ShotRecord[];
@@ -26,6 +26,7 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
   const [importing, setImporting] = useState(false);
   const [showInstall, setShowInstall] = useState(!isStandalone());
   const avatar = settings.avatar;
+  const clubs = clubSummary(shots, simSessions);
   const [ask, setAsk] = useState<"capture" | "upload">();
 
   const confirmSetup = () => {
@@ -47,48 +48,6 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
       setImporting(false);
     }
   };
-
-  const renderSim = (session: SimSession) => {
-    const used = activeShots(session);
-    const carry = average(used, "carry");
-    const first = session.coach?.summary ?? analyzeSession(session).diagnoses[0]?.title;
-    return (
-      <li key={session.id} class="list-item">
-        <a href={`#/sim/${session.id}`} class="list-link">
-          <span class="row">
-            <strong>{when(session.createdAt)}</strong>
-            <small class="muted push">{used.length} 球{carry !== undefined ? `・平均 Carry ${carry.toFixed(0)} 碼` : ""}</small>
-          </span>
-          <span class={first ? "amber" : "muted"}>{first ?? (used.length ? "數據都在理想範圍附近" : "還沒有數據")}</span>
-        </a>
-      </li>
-    );
-  };
-
-  const renderShot = (shot: ShotRecord) => (
-    <li key={shot.id} class="list-item">
-      <a href={`#/shot/${shot.id}`} class="list-link">
-        <span class="row">
-          <strong>{when(shot.createdAt)}</strong>
-          <small class="muted push">{sourceLabel[shot.source]}</small>
-        </span>
-        <span class={shot.coach ? "amber" : "muted"}>
-          {shot.coach?.headline ??
-            (shot.metrics?.tempoRatio !== undefined ? `節奏 ${shot.metrics.tempoRatio.toFixed(1)} : 1` : "尚未分析")}
-        </span>
-      </a>
-      <button
-        type="button"
-        class="icon-button small-icon"
-        aria-label="刪除這筆紀錄"
-        onClick={() => {
-          if (confirm("刪除這筆紀錄和影片？")) void onDelete(shot.id);
-        }}
-      >
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
-      </button>
-    </li>
-  );
 
   return (
     <div class="page">
@@ -149,28 +108,23 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
         </span>
       </button>
 
-      <section class="records">
-        <h2>紀錄</h2>
-        {shots.length === 0 && simSessions.length === 0 && <p class="muted">還沒有紀錄。先拍一球或上傳一支影片。</p>}
-        {simSessions.length > 0 && (
-          <Group id="sim" title="模擬器" count={`${simSessions.length} 場`}>
-            {byClub(simSessions, (s) => s.club).map(([club, list]) => (
-              <Group key={club} id={`sim:${club}`} title={club} count={`${list.length} 場`} nested>
-                <ul class="list">{list.map(renderSim)}</ul>
-              </Group>
+      <section>
+        <h2>我的球桿紀錄</h2>
+        {clubs.length === 0 ? (
+          <p class="muted">還沒有紀錄。先拍一球、上傳影片，或輸入模擬器數據。</p>
+        ) : (
+          <div class="club-grid">
+            {clubs.map(({ club, videos, sims }) => (
+              <a key={club} class="club-tile" href={`#/club/${encodeURIComponent(club)}`}>
+                <ClubArt club={club} size={84} />
+                <strong>{clubDisplayName(club)}</strong>
+                <small class="muted">{[videos && `影片 ${videos}`, sims && `模擬器 ${sims}`].filter(Boolean).join("・")}</small>
+              </a>
             ))}
-          </Group>
-        )}
-        {shots.length > 0 && (
-          <Group id="video" title="實際揮桿（影片）" count={`${shots.length} 支`}>
-            {byClub(shots, (s) => s.setup.club).map(([club, list]) => (
-              <Group key={club} id={`video:${club}`} title={club} count={`${list.length} 支`} nested>
-                <ul class="list">{list.map(renderShot)}</ul>
-              </Group>
-            ))}
-          </Group>
+          </div>
         )}
       </section>
+
       {ask && (
         <div class="sheet-backdrop" onClick={(e) => { if (e.target === e.currentTarget) setAsk(undefined); }}>
           <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="setup-title">
@@ -219,40 +173,11 @@ function SetupFields({ setup, onChange }: { setup: ShotSetup; onChange: (s: Shot
   );
 }
 
-/** 依球桿分組，照球袋順序（1 號木在前）；清單外的舊名稱放最後 */
-function byClub<T>(items: T[], club: (t: T) => string): [string, T[]][] {
-  const groups = new Map<string, T[]>();
-  for (const item of items) {
-    const c = club(item);
-    groups.set(c, [...(groups.get(c) ?? []), item]);
-  }
-  const order = (c: string) => (CLUBS.includes(c) ? CLUBS.indexOf(c) : CLUBS.length);
-  return [...groups.entries()].sort((a, b) => order(a[0]) - order(b[0]));
+/** 有紀錄的球桿，依球袋順序 */
+function clubSummary(shots: ShotRecord[], sims: SimSession[]) {
+  const map = new Map<string, { club: string; videos: number; sims: number }>();
+  const entry = (club: string) => map.get(club) ?? map.set(club, { club, videos: 0, sims: 0 }).get(club)!;
+  shots.forEach((s) => entry(s.setup.club).videos++);
+  sims.forEach((s) => entry(s.club).sims++);
+  return [...map.values()].sort((a, b) => clubOrder(a.club) - clubOrder(b.club));
 }
-
-/** 展開狀態記在這次開啟期間；看完一筆回首頁時，剛才打開的分類還是打開的 */
-const openGroups = new Set<string>();
-
-function Group({ id, title, count, nested, children }: {
-  id: string; title: string; count: string; nested?: boolean; children: ComponentChildren;
-}) {
-  return (
-    <details
-      class={nested ? "group nested" : "group"}
-      open={openGroups.has(id)}
-      onToggle={(e) => {
-        if ((e.currentTarget as HTMLDetailsElement).open) openGroups.add(id);
-        else openGroups.delete(id);
-      }}
-    >
-      <summary>
-        <strong>{title}</strong>
-        <small class="muted push">{count}</small>
-        <svg class="chevron" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6" /></svg>
-      </summary>
-      <div class="group-body">{children}</div>
-    </details>
-  );
-}
-
-const when = (t: number) => new Date(t).toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });

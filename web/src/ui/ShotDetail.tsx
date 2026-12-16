@@ -186,7 +186,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
   return (
     <div class="page">
       <header class="header">
-        <a class="icon-button" href="#/" aria-label="返回首頁">
+        <a class="icon-button" href={`#/club/${encodeURIComponent(shot.setup.club)}`} aria-label={`返回${shot.setup.club}的紀錄`}>
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
         </a>
         <div class="grow">

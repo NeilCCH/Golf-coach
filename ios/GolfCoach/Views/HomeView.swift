@@ -18,8 +18,6 @@ struct HomeView: View {
     @State private var setupAsk: SetupAsk?
     @State private var afterSetup: SetupAsk?
     @State private var showPicker = false
-    /// 紀錄分類展開狀態；看完一筆返回時維持原樣
-    @State private var openGroups: Set<String> = []
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -87,50 +85,22 @@ struct HomeView: View {
                     }
                 }
 
-                Section("紀錄") {
-                    if store.shots.isEmpty && sims.sessions.isEmpty {
-                        Text("還沒有紀錄。先拍一球或上傳一支影片。")
+                Section("我的球桿紀錄") {
+                    let clubs = clubSummary
+                    if clubs.isEmpty {
+                        Text("還沒有紀錄。先拍一球、上傳影片，或輸入模擬器數據。")
                             .foregroundStyle(.secondary)
-                    }
-                    if !sims.sessions.isEmpty {
-                        DisclosureGroup(isExpanded: expanded("sim")) {
-                            ForEach(ShotSetup.groupedByClub(sims.sessions, club: \.club), id: \.club) { group in
-                                DisclosureGroup(isExpanded: expanded("sim:\(group.club)")) {
-                                    ForEach(group.items) { session in
-                                        NavigationLink(value: SimRoute(id: session.id)) {
-                                            SimSessionRow(session: session)
-                                        }
-                                    }
-                                    .onDelete { indexSet in
-                                        indexSet.map { group.items[$0].id }.forEach(sims.delete)
-                                    }
-                                } label: {
-                                    GroupLabel(title: group.club, count: "\(group.items.count) 場", font: .subheadline.weight(.semibold))
+                    } else {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 18) {
+                            ForEach(clubs, id: \.club) { item in
+                                Button { path.append(ClubRoute(club: item.club)) } label: {
+                                    ClubTile(club: item.club, videos: item.videos, sims: item.sims)
                                 }
+                                .buttonStyle(.plain)
                             }
-                        } label: {
-                            GroupLabel(title: "模擬器", count: "\(sims.sessions.count) 場", font: .headline)
                         }
-                    }
-                    if !store.shots.isEmpty {
-                        DisclosureGroup(isExpanded: expanded("video")) {
-                            ForEach(ShotSetup.groupedByClub(store.shots, club: \.setup.club), id: \.club) { group in
-                                DisclosureGroup(isExpanded: expanded("video:\(group.club)")) {
-                                    ForEach(group.items) { shot in
-                                        NavigationLink(value: shot.id) {
-                                            ShotRow(shot: shot)
-                                        }
-                                    }
-                                    .onDelete { indexSet in
-                                        indexSet.map { group.items[$0] }.forEach(store.delete)
-                                    }
-                                } label: {
-                                    GroupLabel(title: group.club, count: "\(group.items.count) 支", font: .subheadline.weight(.semibold))
-                                }
-                            }
-                        } label: {
-                            GroupLabel(title: "實際揮桿（影片）", count: "\(store.shots.count) 支", font: .headline)
-                        }
+                        .padding(.vertical, 8)
+                        .listRowBackground(Color.clear)
                     }
                 }
             }
@@ -147,6 +117,9 @@ struct HomeView: View {
             }
             .navigationDestination(for: UUID.self) { id in
                 ShotDetailView(shotID: id)
+            }
+            .navigationDestination(for: ClubRoute.self) { route in
+                ClubRecordsView(club: route.club)
             }
             .navigationDestination(for: SimRoute.self) { route in
                 SimSessionView(sessionID: route.id)
@@ -207,13 +180,14 @@ struct HomeView: View {
         }
     }
 
-    private func expanded(_ id: String) -> Binding<Bool> {
-        Binding(
-            get: { openGroups.contains(id) },
-            set: { open in
-                if open { openGroups.insert(id) } else { openGroups.remove(id) }
-            }
-        )
+    /// 有紀錄的球桿，依球袋順序
+    private var clubSummary: [(club: String, videos: Int, sims: Int)] {
+        var counts: [String: (videos: Int, sims: Int)] = [:]
+        for shot in store.shots { counts[shot.setup.club, default: (0, 0)].videos += 1 }
+        for session in sims.sessions { counts[session.club, default: (0, 0)].sims += 1 }
+        let order = { (c: String) in ShotSetup.clubs.firstIndex(of: c) ?? ShotSetup.clubs.count }
+        return counts.map { (club: $0.key, videos: $0.value.videos, sims: $0.value.sims) }
+            .sorted { (order($0.club), $0.club) < (order($1.club), $1.club) }
     }
 
     private func importVideo(_ item: PhotosPickerItem) async {
@@ -235,22 +209,31 @@ struct HomeView: View {
     }
 }
 
-struct SimRoute: Hashable {
-    let id: UUID
+struct ClubRoute: Hashable {
+    let club: String
 }
 
-struct GroupLabel: View {
-    let title: String
-    let count: String
-    let font: Font
+struct ClubTile: View {
+    let club: String
+    let videos: Int
+    let sims: Int
 
     var body: some View {
-        HStack {
-            Text(title).font(font)
-            Spacer()
-            Text(count).font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: 4) {
+            ClubArtView(club: club, width: 84)
+            Text(ClubNames.display(club)).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
+            Text([videos > 0 ? "影片 \(videos)" : nil, sims > 0 ? "模擬器 \(sims)" : nil].compactMap { $0 }.joined(separator: "・"))
+                .font(.caption).foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
+}
+
+struct SimRoute: Hashable {
+    let id: UUID
 }
 
 struct SimSessionRow: View {
