@@ -6,6 +6,8 @@ struct SpeedCard: View {
     let shot: ShotRecord
     let estimate: SpeedEstimator.Estimate?
     let sessions: [SimSession]
+    /// 照片上認出的球桿和影片記的不一樣時，改這支影片的球桿
+    var onClub: ((String) -> Void)? = nil
     let onLink: (SimLink?) -> Void
 
     @State private var editing = false
@@ -15,6 +17,7 @@ struct SpeedCard: View {
     @State private var showCamera = false
     @State private var reading = false
     @State private var photoMessage: String?
+    @State private var clubHint: String?
 
     private var hasAPIKey: Bool { !KeychainStore.loadAPIKey().isEmpty }
 
@@ -45,8 +48,9 @@ struct SpeedCard: View {
                let result = try? await SimCoach.readPhotos(apiKey: KeychainStore.loadAPIKey(), jpegs: [jpeg]) {
                 read = result.shots.first
             }
-        } else if let result = try? await SimOCR.read(image), result.found >= 2 {
-            read = result.shot
+        } else if let result = try? await SimOCR.read(image) {
+            if result.found >= 2 { read = result.shot }
+            clubHint = result.club.flatMap { $0 != shot.setup.club ? $0 : nil }
         }
         guard let read else {
             photoMessage = "照片中認不出模擬器數字。請正對螢幕、拍清楚一點，或改用手動輸入。"
@@ -144,6 +148,16 @@ struct SpeedCard: View {
             if let photoMessage {
                 Text(photoMessage).font(.footnote).foregroundStyle(Theme.brand)
             }
+            if let hint = clubHint, hint != shot.setup.club, let onClub {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("模擬器畫面顯示的球桿是 \(hint)，這支影片記的是 \(shot.setup.club)。").font(.footnote)
+                    HStack {
+                        Button("改成 \(hint)") { onClub(hint); clubHint = nil }.buttonStyle(.bordered)
+                        Button("不用") { clubHint = nil }.buttonStyle(.bordered)
+                    }
+                    .font(.footnote)
+                }
+            }
         }
         .padding()
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
@@ -182,9 +196,17 @@ struct SpeedCard: View {
         let basis = e.personalBasis == true
             ? "你這支桿 \(e.basisCount) 球模擬器數據"
             : "一般業餘球友的平均（這支桿的模擬器數據不到 3 球）"
-        let source = e.calibratedModel
-            ? "依你 \(e.calibrated) 球\(e.cameraAngle.label)機位的影片＋模擬器配對校正"
-            : "還沒校正，先用一般球友的手速與桿速比例粗估，誤差約 ±20%"
+        var source: String
+        if e.calibratedModel {
+            source = "依你 \(e.calibrated) 球\(e.cameraAngle.label)機位的影片＋模擬器配對校正"
+        } else if e.priorSource == "sim", let p = e.priorValue {
+            source = "還沒校正：影片粗估再參考你這支桿 \(e.priorCount) 球模擬器桿速（中位數 \(Int(p.rounded())) mph）"
+        } else if e.priorSource == "profile", let p = e.priorValue {
+            source = "還沒校正：影片粗估再參考你在「我的檔案」自估的一號木距離（約 \(Int(p.rounded())) mph）"
+        } else {
+            source = "還沒校正，先用一般球友的手速與桿速比例粗估，誤差約 ±20%；有這支桿的模擬器紀錄，或在「我的檔案」填自估一號木距離，會準很多"
+        }
+        if e.capped { source += "；影片算出的速度高得不合理（可能是偵測跳動），已壓回合理上限" }
         return "\(source)；距離換算用\(basis)。球速、距離還會受擊球點與發射條件影響，請當參考範圍。"
     }
 

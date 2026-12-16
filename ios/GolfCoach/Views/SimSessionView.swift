@@ -15,6 +15,8 @@ struct SimSessionView: View {
     @State private var showCamera = false
     @State private var reading = false
     @State private var readNotes: String?
+    /// 照片上認出的球桿和這個場次記的不一樣時，提示要不要改
+    @State private var clubHint: String?
     @State private var coaching = false
     @State private var errorMessage: String?
     @State private var editingShot: SimShot?
@@ -85,6 +87,20 @@ struct SimSessionView: View {
                 Button { editingShot = SimShot() } label: { Label("手動輸入一球", systemImage: "square.and.pencil") }
                 if reading { ProgressView() }
                 if let readNotes { Text(readNotes).font(.footnote).foregroundStyle(Theme.brand) }
+                if let hint = clubHint, hint != session.club {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("模擬器畫面顯示的球桿是 \(hint)，這個場次記的是 \(session.club)。").font(.footnote)
+                        HStack {
+                            Button("改成 \(hint)") {
+                                update { $0.club = hint; $0.equipment = bag.club(for: hint) }
+                                clubHint = nil
+                            }
+                            .buttonStyle(.bordered)
+                            Button("不用") { clubHint = nil }.buttonStyle(.bordered)
+                        }
+                        .font(.footnote)
+                    }
+                }
             } header: {
                 Text("加入數據")
             } footer: {
@@ -361,21 +377,35 @@ struct SimSessionView: View {
     /// 沒有 API Key：用 iPhone 內建文字辨識，一張圖一球
     private func readLocally(_ images: [UIImage]) async {
         var shots: [SimShot] = []
+        var club: String?
         for image in images {
-            if let result = try? await SimOCR.read(image), result.found >= 2 { shots.append(result.shot) }
+            guard let result = try? await SimOCR.read(image) else { continue }
+            if result.found >= 2 { shots.append(result.shot) }
+            if club == nil { club = result.club }
         }
         guard !shots.isEmpty else {
             errorMessage = "照片中認不出模擬器數字。請正對螢幕、拍清楚一點，或改用手動輸入。"
             return
         }
+        // 畫面上有顯示球桿：場次還沒有數據就直接改，已經有數據就先問
+        clubHint = nil
+        var clubNote = ""
+        if let club, let session = sims.session(id: sessionID), club != session.club {
+            if session.shots.isEmpty {
+                update { $0.club = club; $0.equipment = bag.club(for: club) }
+                clubNote = "已依模擬器畫面把球桿改成 \(club)。"
+            } else {
+                clubHint = club
+            }
+        }
         if shots.count == 1 {
             // 只有一張：直接打開編輯畫面，確認後再存
-            readNotes = "已用本機辨識讀出數字，請對照螢幕檢查，沒讀到的欄位可以補上，再按儲存。"
+            readNotes = clubNote + "已用本機辨識讀出數字，請對照螢幕檢查，沒讀到的欄位可以補上，再按儲存。"
             editingShot = shots[0]
             return
         }
         update { $0.shots += shots }
-        readNotes = "已用本機辨識讀出 \(shots.count) 球。請點每一球對照螢幕檢查，尤其是左右方向。"
+        readNotes = clubNote + "已用本機辨識讀出 \(shots.count) 球。請點每一球對照螢幕檢查，尤其是左右方向。"
     }
 
     private func askCoach() async {

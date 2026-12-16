@@ -65,11 +65,14 @@ final class SpeedEstimateTests: XCTestCase {
     func testNeedsEnoughCalibration() throws {
         let e = try XCTUnwrap(SpeedEstimator.estimate(for: shot("7 號鐵", hand: 7), videos: Array(calib.prefix(4)), sims: []))
         XCTAssertEqual(e.calibrated, 4)
-        // 還沒校正：一般比例粗估，範圍 ±20%
+        // 還沒校正：一般比例粗估，再往這支桿已知的模擬器桿速拉
         XCTAssertFalse(e.calibratedModel)
+        XCTAssertEqual(e.priorSource, "sim")
         let c = try XCTUnwrap(e.clubSpeed)
-        XCTAssertEqual(c.value, 5.9 * 7 * SpeedEstimator.lengthFactor("7 號鐵"), accuracy: 1e-6)
-        XCTAssertEqual(c.hi - c.lo, c.value * 0.4, accuracy: 1e-6)
+        let raw = 5.9 * 7 * SpeedEstimator.lengthFactor("7 號鐵")
+        let prior = try XCTUnwrap(e.priorValue)
+        XCTAssertGreaterThan(c.value, min(raw, prior))
+        XCTAssertLessThan(c.value, max(raw, prior))
         XCTAssertNotNil(e.carry)
     }
 
@@ -142,5 +145,27 @@ final class SpeedEstimateTests: XCTestCase {
                                          frameCount: 0, simLink: link)
         XCTAssertTrue(prompt.contains("這一球的模擬器數據"))
         XCTAssertTrue(SimLink(clubSpeed: nil).coachLines.isEmpty)
+    }
+
+    func testCapsImplausibleSpeed() throws {
+        let e = try XCTUnwrap(SpeedEstimator.estimate(for: shot("1 號木", hand: 40), videos: [], sims: []))
+        XCTAssertLessThanOrEqual(try XCTUnwrap(e.clubSpeed).value, SpeedEstimator.maxDriverMph)
+        XCTAssertTrue(e.capped)
+    }
+
+    func testUsesOwnSimulatorSpeeds() throws {
+        var session = SimSession(club: "1 號木", handedness: .right)
+        session.shots = [98.0, 100, 101, 99, 102].map { var s = SimShot(); s[.clubSpeed] = $0; return s }
+        let e = try XCTUnwrap(SpeedEstimator.estimate(for: shot("1 號木", hand: 22), videos: [], sims: [session]))
+        XCTAssertEqual(e.priorSource, "sim")
+        let v = try XCTUnwrap(e.clubSpeed).value
+        XCTAssertGreaterThan(v, 95)
+        XCTAssertLessThan(v, 108)
+    }
+
+    func testUsesSelfEstimatedCarry() throws {
+        let e = try XCTUnwrap(SpeedEstimator.estimate(for: shot("1 號木", hand: 22), videos: [], sims: [], profileDriverCarry: "200–220 碼"))
+        XCTAssertEqual(e.priorSource, "profile")
+        XCTAssertLessThan(try XCTUnwrap(e.clubSpeed).value, 110)
     }
 }

@@ -3,7 +3,8 @@ import XCTest
 
 final class SwingAnalyzerTests: XCTestCase {
     /// 產生一段合成揮桿：準備 → 0.5s 起桿 → 1.4s 頂點 → 1.7s 擊球 → 2.3s 收桿
-    private func syntheticSwing(fps: Double = 60, torsoTiltDegrees: Double = 35, dropWristEvery: Int = 0, stretch: Double = 1) -> PoseSequence {
+    private func syntheticSwing(fps: Double = 60, torsoTiltDegrees: Double = 35, dropWristEvery: Int = 0, stretch: Double = 1,
+                                stance: Double = 0) -> PoseSequence {
         var frames: [PoseFrame] = []
         let end = 2.8
         var i = 0
@@ -22,6 +23,13 @@ final class SwingAnalyzerTests: XCTestCase {
             let neck = JointPoint(x: 0.5 + 0.2 * sin(tilt), y: 0.45 + 0.2 * cos(tilt), confidence: 0.9)
             var joints: [JointName: JointPoint] = [.root: root, .neck: neck,
                                                    .nose: JointPoint(x: neck.x + 0.02, y: neck.y + 0.03, confidence: 0.9)]
+            if stance > 0 {
+                // 肩寬 0.1；腳踝寬 = stance × 肩寬
+                joints[.leftShoulder] = JointPoint(x: neck.x - 0.05, y: neck.y, confidence: 0.9)
+                joints[.rightShoulder] = JointPoint(x: neck.x + 0.05, y: neck.y, confidence: 0.9)
+                joints[.leftAnkle] = JointPoint(x: 0.5 - stance * 0.05, y: 0.05, confidence: 0.9)
+                joints[.rightAnkle] = JointPoint(x: 0.5 + stance * 0.05, y: 0.05, confidence: 0.9)
+            }
             if dropWristEvery == 0 || i % dropWristEvery != 0 {
                 joints[.leftWrist] = JointPoint(x: 0.52, y: handY, confidence: 0.8)
                 joints[.rightWrist] = JointPoint(x: 0.54, y: handY, confidence: 0.8)
@@ -31,6 +39,13 @@ final class SwingAnalyzerTests: XCTestCase {
             t = Double(i) / fps
         }
         return PoseSequence(frames: frames, aspectRatio: 1)
+    }
+
+    func testRecordsAddressPosture() throws {
+        let m = SwingAnalyzer.analyze(syntheticSwing(torsoTiltDegrees: 0, stance: 1.3))
+        XCTAssertEqual(try XCTUnwrap(m.addressStance), 1.3, accuracy: 0.01)
+        // 雙手平均 x 0.53，骨盆 0.5，軀幹長 0.2
+        XCTAssertEqual(try XCTUnwrap(m.addressReach), 0.15, accuracy: 0.01)
     }
 
     func testFindsPhasesAndTempo() throws {

@@ -311,6 +311,40 @@ enum SimOCRParser {
         return (shot, found)
     }
 
+    /// 從畫面文字找球桿：Driver、3 Wood、3W、4 Hybrid、7 Iron、7i、PW…；只回傳 App 選單裡有的球桿
+    static func findClub(_ texts: [String]) -> String? {
+        let t = texts.map { String($0.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }) }.filter { !$0.isEmpty }
+        let wedges = ["pw": "P 桿", "gw": "A 桿", "aw": "A 桿", "uw": "A 桿", "sw": "S 桿", "lw": "L 桿"]
+        func pick(_ n: Int, _ kind: String) -> String? {
+            if n == 1 && kind == "wood" { return "1 號木" }
+            let name = kind == "wood" ? "\(n) 號木" : kind == "hybrid" ? "\(n) 號小雞腿" : "\(n) 號鐵"
+            return ShotSetup.clubs.contains(name) ? name : nil
+        }
+        func kindOf(_ w: String) -> String? {
+            if ["wood", "fw", "fairway"].contains(w) { return "wood" }
+            if ["hybrid", "hyb", "ut", "utility", "rescue"].contains(w) { return "hybrid" }
+            if ["iron", "irn"].contains(w) { return "iron" }
+            return nil
+        }
+        for (i, w) in t.enumerated() {
+            if ["driver", "1w", "dr"].contains(w) { return "1 號木" }
+            if let c = wedges[w] { return c }
+            if i + 1 < t.count, t[i + 1] == "wedge",
+               let c = ["pitching": "P 桿", "gap": "A 桿", "sand": "S 桿", "lob": "L 桿"][w] { return c }
+            // 「7i」「3w」「4h」「7iron」
+            if let first = w.first, let n = first.wholeNumberValue, n >= 1, w.count >= 2 {
+                let rest = String(w.dropFirst())
+                let k: String? = rest.hasPrefix("w") ? "wood" : rest.hasPrefix("i") ? "iron"
+                    : ["h", "hy", "hybrid", "ut"].contains(rest) ? "hybrid" : nil
+                if let k, ["w", "wood", "i", "iron", "h", "hy", "hybrid", "ut"].contains(rest), let c = pick(n, k) { return c }
+            }
+            // 「7 Iron」「3 Wood」「4 Hybrid」
+            if w.count == 1, let n = w.first?.wholeNumberValue, n >= 1, i + 1 < t.count, let k = kindOf(t[i + 1]),
+               let c = pick(n, k) { return c }
+        }
+        return nil
+    }
+
     /// 球路文字（Pull Fade、Straight Draw…）；只認常見球路字
     static func findShotType(_ lines: [[OCRWord]]) -> String? {
         let dir = ["pull", "push", "straight", "center"]
@@ -338,9 +372,10 @@ enum SimOCRParser {
 
 /// 用 iPhone 內建的文字辨識（Vision）讀模擬器照片，不用網路、不用 API Key
 enum SimOCR {
-    static func read(_ image: UIImage) async throws -> (shot: SimShot, found: Int) {
+    static func read(_ image: UIImage) async throws -> (shot: SimShot, found: Int, club: String?) {
         let words = try await recognize(image)
-        return SimOCRParser.parse(words)
+        let r = SimOCRParser.parse(words)
+        return (r.shot, r.found, SimOCRParser.findClub(words.map(\.text)))
     }
 
     static func recognize(_ image: UIImage) async throws -> [OCRWord] {

@@ -58,6 +58,9 @@ struct SwingMetrics: Codable, Equatable {
     /// 頂點到擊球之間的取樣格數，越多手速越準
     var downswingFrames: Int?
     /// 分析方法版本；比 SwingAnalyzer.version 舊就提示重新分析
+    /// 準備姿勢：兩腳踝寬÷兩肩寬（正面）、雙手離骨盆水平距離÷軀幹長（後方）；用來猜木桿或鐵桿
+    var addressStance: Double?
+    var addressReach: Double?
     var analyzerVersion: Int?
     var validFrameRatio: Double = 0
     var analyzedFrameCount: Int = 0
@@ -70,7 +73,12 @@ struct SwingMetrics: Codable, Equatable {
 
 enum SwingAnalyzer {
     /// 2＝修正手出框、起始畫格的階段判斷並加入手速；3＝起桿點更靈敏
-    static let version = 3
+    /// 4＝記錄準備站姿（猜球桿）、手速取第二快的一格
+    static let version = 4
+    /// 上桿／下桿時間判斷最後一次改變的版本；之後的版本節奏秒數相同
+    static let tempoVersion = 3
+
+    static func hasCurrentTempo(_ m: SwingMetrics) -> Bool { (m.analyzerVersion ?? 1) >= tempoVersion }
     static let minConfidence = 0.3
     /// 手腕高於這個高度（畫面上緣附近）時，即使可信度低也保留
     static let topEdge = 0.97
@@ -240,6 +248,9 @@ enum SwingAnalyzer {
         }
 
         metrics.torsoTiltAddress = plausibleTilt(torsoTilt(samples[addressIndex].frame, ar: ar))
+        let posture = addressPosture(samples[max(0, addressIndex - 4)...addressIndex].map(\.frame), ar: ar)
+        metrics.addressStance = posture.stance
+        metrics.addressReach = posture.reach
         metrics.torsoTiltTop = plausibleTilt(torsoTilt(samples[top].frame, ar: ar))
 
         // 6. 出框檢查
@@ -261,17 +272,43 @@ enum SwingAnalyzer {
         let hi = min(samples.count - 1, impact + 2)
         let xs = medianFilter(samples[lo...hi].map(\.hands.x), radius: 1)
         let ys = medianFilter(samples[lo...hi].map(\.hands.y), radius: 1)
-        var best = 0.0
+        var speeds: [Double] = []
         var i = top - lo + 1
         while i <= impact - lo - 1 {
             let dt = (samples[lo + i + 1].time - samples[lo + i - 1].time) * scale
             if dt > 0 {
                 let dx = xs[i + 1] - xs[i - 1], dy = ys[i + 1] - ys[i - 1]
-                best = max(best, (dx * dx + dy * dy).squareRoot() / dt)
+                speeds.append((dx * dx + dy * dy).squareRoot() / dt)
             }
             i += 1
         }
+        // 取第二快的一格：單一格的姿勢偵測跳動常讓最高值偏大
+        speeds.sort(by: >)
+        let best = speeds.count >= 3 ? speeds[1] : (speeds.first ?? 0)
         return best > 0 ? best / length : nil
+    }
+
+    /// 準備姿勢的站姿：球桿越長，站得越寬、手離身體越遠。取準備前幾格的中位數。
+    static func addressPosture(_ frames: [PoseFrame], ar: Double) -> (stance: Double?, reach: Double?) {
+        var stances: [Double] = []
+        var reaches: [Double] = []
+        for f in frames {
+            if let la = point(f, .leftAnkle, ar: ar), let ra = point(f, .rightAnkle, ar: ar),
+               let ls = point(f, .leftShoulder, ar: ar), let rs = point(f, .rightShoulder, ar: ar), abs(ls.x - rs.x) > 0.02 {
+                stances.append(abs(la.x - ra.x) / abs(ls.x - rs.x))
+            }
+            let wrists = [JointName.leftWrist, .rightWrist].compactMap { point(f, $0, ar: ar) }
+            if let torso = torsoVector(f, ar: ar), let root = point(f, .root, ar: ar), !wrists.isEmpty {
+                let len = (torso.x * torso.x + torso.y * torso.y).squareRoot()
+                let wx = wrists.map(\.x).reduce(0, +) / Double(wrists.count)
+                if len > 0.01 { reaches.append(abs(wx - root.x) / len) }
+            }
+        }
+        var stance: Double?
+        var reach: Double?
+        if stances.count >= 2 { let v = median(stances); if v > 0.3 && v < 3 { stance = v } }
+        if reaches.count >= 2 { let v = median(reaches); if v < 2 { reach = v } }
+        return (stance, reach)
     }
 
     private static func plausibleTilt(_ deg: Double?) -> Double? {

@@ -25,7 +25,7 @@ enum TempoCorrection {
 
     private static func isPair(_ s: ShotRecord) -> Bool {
         guard let d = s.deviceTempo, d.isValid, let m = s.metrics else { return false }
-        return m.backswingSeconds != nil && m.downswingSeconds != nil && (m.analyzerVersion ?? 1) == SwingAnalyzer.version
+        return m.backswingSeconds != nil && m.downswingSeconds != nil && SwingAnalyzer.hasCurrentTempo(m)
     }
 
     static func pairCount(_ videos: [ShotRecord]) -> Int { videos.filter(isPair).count }
@@ -44,7 +44,7 @@ enum TempoCorrection {
             return Effective(backswing: d.backswing, downswing: d.downswing, ratio: d.backswing / d.downswing, source: .device)
         }
         guard let m = shot.metrics, let b = m.backswingSeconds, let d = m.downswingSeconds else { return nil }
-        if (m.analyzerVersion ?? 1) == SwingAnalyzer.version, let o = offset(videos, excluding: shot.id) {
+        if SwingAnalyzer.hasCurrentTempo(m), let o = offset(videos, excluding: shot.id) {
             let cb = b + o.backswing, cd = d + o.downswing
             if cb > 0, cd > 0 { return Effective(backswing: cb, downswing: cd, ratio: cb / cd, source: .corrected, pairs: o.n) }
         }

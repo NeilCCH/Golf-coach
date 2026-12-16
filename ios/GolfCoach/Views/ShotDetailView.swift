@@ -71,12 +71,20 @@ struct ShotDetailView: View {
 
                 if let metrics = shot.metrics {
                     if (metrics.analyzerVersion ?? 1) < SwingAnalyzer.version && !store.analyzing.contains(shot.id) {
-                        Label("分析方法已更新（上桿／下桿時間判斷更準、加入桿速估計），請按上方「重新分析」。",
+                        Label(SwingAnalyzer.hasCurrentTempo(metrics)
+                              ? "分析方法已更新：重新分析後會記錄準備站姿，用來猜你拿的是木桿還是鐵桿。按上方「重新分析」即可。"
+                              : "分析方法已更新（上桿／下桿時間判斷更準、加入桿速估計），請按上方「重新分析」。",
                               systemImage: "arrow.clockwise")
-                            .font(.footnote).foregroundStyle(Theme.amber)
+                            .font(.footnote).foregroundStyle(SwingAnalyzer.hasCurrentTempo(metrics) ? Color.secondary : Theme.amber)
                     }
                     let tempo = TempoCorrection.effective(shot, videos: store.shots)
-                    MetricsCard(metrics: metrics, tempo: tempo) { time in seek(to: time) }
+                    MetricsCard(metrics: metrics, tempo: tempo, cameraAngle: shot.setup.cameraAngle) { time in seek(to: time) }
+                    ClubCheckCard(shot: shot, videos: store.shots) { club in
+                        var updated = shot
+                        if let club { updated.setup.club = club }
+                        updated.clubChecked = true
+                        store.update(updated)
+                    }
 
                     if metrics.hasSwing {
                         DeviceTempoCard(shot: shot, videos: store.shots) { t in
@@ -88,8 +96,13 @@ struct ShotDetailView: View {
 
                     if metrics.hasSwing {
                         SpeedCard(shot: shot,
-                                  estimate: SpeedEstimator.estimate(for: shot, videos: store.shots, sims: sims.sessions),
-                                  sessions: SpeedEstimator.linkableSessions(club: shot.setup.club, sims: sims.sessions)) { link in
+                                  estimate: SpeedEstimator.estimate(for: shot, videos: store.shots, sims: sims.sessions, profileDriverCarry: profileStore.profile?.driverCarry),
+                                  sessions: SpeedEstimator.linkableSessions(club: shot.setup.club, sims: sims.sessions),
+                                  onClub: { club in
+                                      var updated = shot
+                                      updated.setup.club = club
+                                      store.update(updated)
+                                  }) { link in
                             var updated = shot
                             updated.simLink = link
                             store.update(updated)
@@ -289,6 +302,7 @@ struct PlaybackControls: View {
 struct MetricsCard: View {
     let metrics: SwingMetrics
     var tempo: TempoCorrection.Effective? = nil
+    var cameraAngle: CameraAngle = .downTheLine
     let onSeek: (Double) -> Void
 
     var body: some View {
@@ -315,6 +329,12 @@ struct MetricsCard: View {
             }
             row("軀幹角度（準備→擊球）", tilt)
             row("頭部位移（準備→擊球）", metrics.headShiftX.map { "約 " + BodyUnits.shiftText(x: $0, y: metrics.headShiftY) })
+            if cameraAngle == .faceOn, let stance = metrics.addressStance {
+                row("準備站寬", String(format: "約肩寬的 %.1f 倍", stance))
+            }
+            if cameraAngle == .downTheLine, let reach = metrics.addressReach {
+                row("準備時雙手離骨盆", "約 \(BodyUnits.cm(reach)) 公分")
+            }
             row("有效偵測畫格", "\(Int(metrics.validFrameRatio * 100))%")
 
             if !metrics.issues.isEmpty {

@@ -24,7 +24,7 @@ enum PlaybackSpeed: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .realTime: return "正常速度"
+        case .realTime: return "1 倍速（正常）"
         case .slow4x: return "已放慢 4 倍"
         case .slow8x: return "已放慢 8 倍"
         }
@@ -127,6 +127,8 @@ struct ShotRecord: Codable, Identifiable, Equatable {
     var simLink: SimLink?
     /// 自填設備數據：手錶或感測器量到的節奏（真實秒數）
     var deviceTempo: DeviceTempo?
+    /// 球友確認過球桿沒記錯（不再提醒「看起來像木桿／鐵桿」）
+    var clubChecked: Bool?
     var coach: CoachFeedback?
     var coachedAt: Date?
 }

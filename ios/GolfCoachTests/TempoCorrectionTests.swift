@@ -45,7 +45,7 @@ final class TempoCorrectionTests: XCTestCase {
     }
 
     func testIgnoresOldAnalyzer() {
-        let old = paired.map { s -> ShotRecord in var c = s; c.metrics?.analyzerVersion = SwingAnalyzer.version - 1; return c }
+        let old = paired.map { s -> ShotRecord in var c = s; c.metrics?.analyzerVersion = SwingAnalyzer.tempoVersion - 1; return c }
         XCTAssertNil(TempoCorrection.offset(old))
     }
 
