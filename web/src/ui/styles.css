@@ -291,3 +291,26 @@ button.hero { border: 0; width: 100%; text-align: left; cursor: pointer; font: i
   min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-radius: 10px;
   background: var(--card); font-weight: 700; font-size: 18px; cursor: pointer; flex-shrink: 0;
 }
+
+/* 練習報告 */
+.day-nav { gap: 8px; }
+.report { display: flex; flex-direction: column; gap: 10px; }
+.report-title { margin: 0; font-size: 22px; }
+.report-focus { background: var(--amber-bg); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
+.report-focus p { margin: 0; }
+.report-club { border-top: 1px solid var(--line); padding-top: 10px; }
+.report-club-head { display: flex; align-items: center; gap: 10px; }
+.report-club-head h3 { margin: 0; font-size: 17px; }
+.report-club .club-art { width: 34px; height: 46px; }
+.report-distance { margin: 6px 0 0; font-weight: 600; }
+.report-club ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
+.print-only { display: none; }
+@media print {
+  .no-print, .fab-home, .toast { display: none !important; }
+  .print-only { display: block; }
+  body { background: #fff; }
+  .page { padding: 0; max-width: none; }
+  .report { border: 0; padding: 0; }
+  .report-club { break-inside: avoid; }
+}
+@media print { @page { margin: 16mm 14mm; } }

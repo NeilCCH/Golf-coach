@@ -85,6 +85,22 @@ struct HomeView: View {
                     }
                 }
 
+                if !store.shots.isEmpty || !sims.sessions.isEmpty {
+                    Section {
+                        Button { path.append(ReportRoute()) } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("今日練習報告").font(.headline)
+                                    Text(todaySummary).font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: "doc.text")
+                            }
+                            .padding(.vertical, 6)
+                        }
+                    }
+                }
+
                 Section("我的球桿紀錄") {
                     let clubs = clubSummary
                     if clubs.isEmpty {
@@ -117,6 +133,9 @@ struct HomeView: View {
             }
             .navigationDestination(for: UUID.self) { id in
                 ShotDetailView(shotID: id)
+            }
+            .navigationDestination(for: ReportRoute.self) { _ in
+                DailyReportView()
             }
             .navigationDestination(for: ClubRoute.self) { route in
                 ClubRecordsView(club: route.club)
@@ -180,6 +199,20 @@ struct HomeView: View {
         }
     }
 
+    /// 首頁報告入口的說明：今天練了什麼；今天沒練就指向最近一次
+    private var todaySummary: String {
+        let v = store.shots.filter { Calendar.current.isDateInToday($0.createdAt) }.count
+        let m = sims.sessions.filter { Calendar.current.isDateInToday($0.createdAt) && !$0.activeShots.isEmpty }.count
+        if v > 0 || m > 0 {
+            let parts = [v > 0 ? "影片 \(v) 支" : nil, m > 0 ? "模擬器 \(m) 場" : nil].compactMap { $0 }
+            return "今天：" + parts.joined(separator: "・") + "，一鍵分享到 Line 或存成 PDF"
+        }
+        if let last = DailyReport.practiceDays(shots: store.shots, sims: sims.sessions).first {
+            return "今天還沒有紀錄，可以看最近一次（\(DailyReport.label(last))）"
+        }
+        return ""
+    }
+
     /// 有紀錄的球桿，依球袋順序
     private var clubSummary: [(club: String, videos: Int, sims: Int)] {
         var counts: [String: (videos: Int, sims: Int)] = [:]
@@ -208,6 +241,8 @@ struct HomeView: View {
         }
     }
 }
+
+struct ReportRoute: Hashable {}
 
 struct ClubRoute: Hashable {
     let club: String

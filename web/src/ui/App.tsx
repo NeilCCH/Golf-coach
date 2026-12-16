@@ -1,3 +1,4 @@
+import { DailyReport } from "./DailyReport";
 import { ClubRecords } from "./ClubRecords";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
@@ -20,7 +21,8 @@ type Route =
   | { name: "profile" }
   | { name: "shot"; id: string }
   | { name: "sim"; id: string }
-  | { name: "club"; club: string };
+  | { name: "club"; club: string }
+  | { name: "report"; day?: string };
 
 function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/");
@@ -29,6 +31,7 @@ function parseRoute(hash: string): Route {
   if (parts[0] === "profile") return { name: "profile" };
   if (parts[0] === "shot" && parts[1]) return { name: "shot", id: parts[1] };
   if (parts[0] === "sim" && parts[1]) return { name: "sim", id: parts[1] };
+  if (parts[0] === "report") return { name: "report", day: parts[1] || undefined };
   if (parts[0] === "club" && parts[1]) return { name: "club", club: decodeURIComponent(parts[1]) };
   return { name: "home" };
 }
@@ -154,6 +157,9 @@ export function App() {
       break;
     case "profile":
       screen = <Profile onPatchShot={actions.patch} setup={setup} onSetupChange={setSetup} simSessions={simSessions} videoShots={shots} />;
+      break;
+    case "report":
+      screen = <DailyReport day={route.day} shots={shots} simSessions={simSessions} />;
       break;
     case "club":
       screen = <ClubRecords club={route.club} shots={shots} simSessions={simSessions} onDelete={actions.remove} />;

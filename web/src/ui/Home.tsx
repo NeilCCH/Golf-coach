@@ -7,6 +7,8 @@ import { settings } from "../storage/db";
 import type { SimSession } from "../sim/types";
 import { clubDisplayName, clubOrder } from "../clubs";
 import { ClubArt } from "./ClubArt";
+import { dayKey, dayLabel, practiceDays } from "../report/daily";
+import { activeShots } from "../sim/types";
 
 interface Props {
   shots: ShotRecord[];
@@ -108,6 +110,16 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
         </span>
       </button>
 
+      {(shots.length > 0 || simSessions.length > 0) && (
+        <a class="card-button" href="#/report">
+          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg>
+          <span>
+            <strong>今日練習報告</strong>
+            <small>{todaySummary(shots, simSessions)}</small>
+          </span>
+        </a>
+      )}
+
       <section>
         <h2>我的球桿紀錄</h2>
         {clubs.length === 0 ? (
@@ -180,4 +192,14 @@ function clubSummary(shots: ShotRecord[], sims: SimSession[]) {
   shots.forEach((s) => entry(s.setup.club).videos++);
   sims.forEach((s) => entry(s.club).sims++);
   return [...map.values()].sort((a, b) => clubOrder(a.club) - clubOrder(b.club));
+}
+
+/** 首頁報告入口的說明：今天練了什麼；今天沒練就指向最近一次 */
+function todaySummary(shots: ShotRecord[], sims: SimSession[]): string {
+  const today = dayKey(Date.now());
+  const v = shots.filter((s) => dayKey(s.createdAt) === today).length;
+  const m = sims.filter((s) => dayKey(s.createdAt) === today && activeShots(s).length).length;
+  if (v || m) return `今天：${[v && `影片 ${v} 支`, m && `模擬器 ${m} 場`].filter(Boolean).join("・")}，一鍵分享到 Line 或存成 PDF`;
+  const last = practiceDays(shots, sims)[0];
+  return last ? `今天還沒有紀錄，可以看最近一次（${dayLabel(last)}）` : "";
 }
