@@ -514,11 +514,6 @@ struct DailyReport: Equatable {
         return "動作重點：" + v.headlines.prefix(3).map { $0.count > 1 ? "\($0.text) ×\($0.count)" : $0.text }.joined(separator: "；")
     }
 
-    var summary: String {
-        [videoCount > 0 ? "揮桿影片 \(videoCount) 支" : nil, simSessions > 0 ? "模擬器 \(simSessions) 場 \(simShots) 球" : nil]
-            .compactMap { $0 }.joined(separator: "・")
-    }
-
     /// 純文字版（分享到 Line、複製用）
     var text: String {
         var out = ["⛳ 練習報告 \(Self.label(day))", "", "【今日總評】"] + summary
