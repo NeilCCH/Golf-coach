@@ -54,7 +54,7 @@ export function lengthFactor(club: string): number {
 
 /** 一般業餘球友的 carry／桿速（碼／mph）與擊球效率，沒有個人數據時參考 */
 const GENERIC: [RegExp, number, number][] = [
-  [/1 號木|driver/i, 2.3, 1.45],
+  [/1 號木|driver/i, 2.25, 1.45],
   [/3 號木|4 號木/, 2.15, 1.43],
   [/5 號木|7 號木|9 號木|fairway|木/i, 2.1, 1.42],
   [/小雞腿|混血|hybrid/i, 2.0, 1.4],
@@ -257,8 +257,8 @@ export function estimateSpeed(
     } else {
       const carry = PROFILE_CARRY.find(([re]) => re.test(profileDriverCarry ?? ""))?.[1];
       if (carry) {
-        // 自估距離只是大概：一號木桿速 ≈ 距離 ÷ 2.3，其他桿依長度換算
-        const m = (carry / 2.3) * factor;
+        // 自估距離只是大概：一號木桿速 ≈ 距離 ÷ 2.25（業界常用的初步估算：距離 ≈ 桿速 × 2.25），其他桿依長度換算
+        const m = (carry / 2.25) * factor;
         ({ value, sd } = blend(raw, sd, m, m * 0.1));
         estimate.prior = { source: "profile", value: m };
       }

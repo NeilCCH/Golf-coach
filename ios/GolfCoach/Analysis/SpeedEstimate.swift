@@ -27,7 +27,7 @@ enum SpeedEstimator {
 
     /// 一般業餘球友的 carry／桿速（碼／mph）與擊球效率
     private static let generic: [(String, Double, Double)] = [
-        ("1 號木", 2.3, 1.45), ("3 號木", 2.15, 1.43), ("4 號木", 2.15, 1.43), ("5 號木", 2.1, 1.42),
+        ("1 號木", 2.25, 1.45), ("3 號木", 2.15, 1.43), ("4 號木", 2.15, 1.43), ("5 號木", 2.1, 1.42),
         ("7 號木", 2.1, 1.42), ("9 號木", 2.1, 1.42), ("木", 2.1, 1.42), ("小雞腿", 2.0, 1.4), ("混血", 2.0, 1.4),
         ("3 號鐵", 1.97, 1.38), ("4 號鐵", 1.95, 1.37), ("5 號鐵", 1.92, 1.36), ("6 號鐵", 1.89, 1.35), ("7 號鐵", 1.85, 1.33),
         ("8 號鐵", 1.8, 1.31), ("9 號鐵", 1.72, 1.29), ("P 桿", 1.65, 1.26), ("A 桿", 1.55, 1.23),
@@ -194,8 +194,8 @@ enum SpeedEstimator {
                 value = b.value; sd = b.sd
                 e.priorSource = "sim"; e.priorValue = m; e.priorCount = speeds.count
             } else if let carry = profileCarry.first(where: { (profileDriverCarry ?? "").contains($0.0) })?.1 {
-                // 自估距離只是大概：一號木桿速 ≈ 距離 ÷ 2.3，其他桿依長度換算
-                let m = carry / 2.3 * factor
+                // 自估距離只是大概：一號木桿速 ≈ 距離 ÷ 2.25（業界常用的初步估算），其他桿依長度換算
+                let m = carry / 2.25 * factor
                 let b = blend(raw, sd, m, m * 0.1)
                 value = b.value; sd = b.sd
                 e.priorSource = "profile"; e.priorValue = m

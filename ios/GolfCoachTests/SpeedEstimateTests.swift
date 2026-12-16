@@ -90,7 +90,7 @@ final class SpeedEstimateTests: XCTestCase {
         XCTAssertEqual(speed.value, truth(7, "1 號木"), accuracy: 0.5)
         XCTAssertLessThan(speed.lo, speed.value)
         XCTAssertEqual(e.personalBasis, false)
-        XCTAssertEqual(try XCTUnwrap(e.carry).value, speed.value * 2.3, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(e.carry).value, speed.value * 2.25, accuracy: 0.5)
     }
 
     func testPersonalCarryRatio() throws {

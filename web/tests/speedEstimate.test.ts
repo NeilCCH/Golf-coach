@@ -92,7 +92,7 @@ describe("speed estimate", () => {
     expect(e.clubSpeed!.lo).toBeLessThan(e.clubSpeed!.value);
     // 沒有 1 號木的模擬器數據：用一般值
     expect(e.basis!.personal).toBe(false);
-    expect(e.carry!.value).toBeCloseTo(e.clubSpeed!.value * 2.3, 0);
+    expect(e.carry!.value).toBeCloseTo(e.clubSpeed!.value * 2.25, 0);
   });
 
   it("uses personal carry ratio from simulator sessions", () => {
