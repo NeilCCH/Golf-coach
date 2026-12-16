@@ -11,7 +11,7 @@ struct ShotDetailView: View {
     let shotID: UUID
 
     @State private var player = AVPlayer()
-    @State private var rate: Float = 0.25
+    @State private var rate: Float = 1
     @State private var errorMessage: String?
     @State private var preparingShare = false
     @State private var copiedPrompt = false
@@ -277,7 +277,7 @@ struct PlaybackControls: View {
             } label: {
                 Image(systemName: "playpause.fill").frame(width: 44, height: 44)
             }
-            .accessibilityLabel("慢放或暫停")
+            .accessibilityLabel("播放或暫停")
             Button { step(1) } label: { Image(systemName: "forward.frame").frame(width: 44, height: 44) }
                 .accessibilityLabel("下一格")
             Spacer()

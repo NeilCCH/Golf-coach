@@ -43,7 +43,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [blob, setBlob] = useState<Blob>();
   const [videoUrl, setVideoUrl] = useState<string>();
-  const [rate, setRate] = useState(0.25);
+  const [rate, setRate] = useState(1);
   const [progress, setProgress] = useState<number>();
   const [coaching, setCoaching] = useState(false);
   const [error, setError] = useState<string>();
@@ -211,7 +211,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
         <button type="button" class="icon-button" aria-label="上一格" onClick={() => step(-1)}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6" /></svg>
         </button>
-        <button type="button" class="icon-button primary" aria-label="慢放或暫停" onClick={togglePlay}>
+        <button type="button" class="icon-button primary" aria-label="播放或暫停" onClick={togglePlay}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z" /></svg>
         </button>
         <button type="button" class="icon-button" aria-label="下一格" onClick={() => step(1)}>
