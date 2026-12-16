@@ -48,6 +48,14 @@ describe("device tempo", () => {
     expect(tempoCorrection(old)).toBeUndefined();
   });
 
+  it("drops video tempo warnings when device data exists", () => {
+    const s = shot("x", 0.63, 0.3, { backswing: 0.93, downswing: 0.34 });
+    s.metrics!.issues = ["這支影片的上桿頂點或擊球時間點判斷不可靠，節奏秒數先不顯示。", "上桿頂點時手部接近或超出畫面邊緣。"];
+    const m = withEffectiveTempo(s.metrics!, effectiveTempo(s, []));
+    expect(m.issues).toEqual(["上桿頂點時手部接近或超出畫面邊緣。"]);
+    expect(m.downswingSeconds).toBe(0.34);
+  });
+
   it("feeds the coach the best tempo", () => {
     const s = shot("x", 0.63, 0.3, { backswing: 0.93, downswing: 0.34 });
     const m = withEffectiveTempo(s.metrics!, effectiveTempo(s, []));

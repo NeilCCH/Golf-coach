@@ -65,16 +65,23 @@ export function effectiveTempo(shot: ShotRecord, videoShots: ShotRecord[]): Effe
 }
 
 /** 給教練用的數據：節奏換成最可信的那一組 */
+/** 只跟影片節奏秒數有關的提醒（慢動作、節奏判斷不可靠）；有自填設備數據時就不需要 */
+export function isTempoIssue(issue: string): boolean {
+  return issue.includes("節奏秒數") || issue.includes("揮桿秒數");
+}
+
+/** 有自填設備數據時以它為準，影片量到的節奏秒數和相關提醒都拿掉 */
 export function withEffectiveTempo(metrics: SwingMetrics, tempo: EffectiveTempo | undefined): SwingMetrics {
   if (!tempo || tempo.source === "video") return metrics;
-  return { ...metrics, backswingSeconds: tempo.backswing, downswingSeconds: tempo.downswing, tempoRatio: tempo.ratio };
+  const issues = tempo.source === "device" ? metrics.issues.filter((i) => !isTempoIssue(i)) : metrics.issues;
+  return { ...metrics, backswingSeconds: tempo.backswing, downswingSeconds: tempo.downswing, tempoRatio: tempo.ratio, issues };
 }
 
 export function tempoSourceLine(tempo: EffectiveTempo | undefined): string[] {
   if (!tempo || tempo.source === "video") return [];
   return [
     tempo.source === "device"
-      ? "節奏數據來源：使用者自填的設備數據（比影片準，以此為準）"
+      ? "節奏數據來源：使用者自填的設備數據（以此為準，不使用影片量到的節奏）"
       : `節奏數據來源：影片量測，已依 ${tempo.pairs} 球自填設備數據校正`,
   ];
 }

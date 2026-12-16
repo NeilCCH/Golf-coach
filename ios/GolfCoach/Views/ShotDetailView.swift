@@ -318,14 +318,13 @@ struct MetricsCard: View {
             row("上桿時間", (tempo?.backswing ?? metrics.backswingSeconds).map { String(format: "%.2f 秒", $0) })
             row("下桿時間", (tempo?.downswing ?? metrics.downswingSeconds).map { String(format: "%.2f 秒", $0) })
             row("節奏比", (tempo?.ratio ?? metrics.tempoRatio).map { String(format: "%.1f : 1", $0) })
-            if let tempo, tempo.source != .video {
-                HStack {
-                    Text(tempo.source == .device ? "節奏來源：自填設備數據" : "已依 \(tempo.pairs) 球設備數據校正")
-                    Spacer()
-                    Text(videoTempoText)
-                }
-                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Text("節奏來源")
+                Spacer()
+                Text(tempo?.source == .device ? "自填設備數據"
+                     : tempo?.source == .corrected ? "影片估計（已依 \(tempo?.pairs ?? 0) 球設備數據校正）" : "影片估計")
             }
+            .font(.caption).foregroundStyle(.secondary)
             row("軀幹角度（準備→擊球）", tilt)
             row("頭部位移（準備→擊球）", metrics.headShiftX.map { "約 " + BodyUnits.shiftText(x: $0, y: metrics.headShiftY) })
             if cameraAngle == .faceOn, let stance = metrics.addressStance {
@@ -336,9 +335,10 @@ struct MetricsCard: View {
             }
             row("有效偵測畫格", "\(Int(metrics.validFrameRatio * 100))%")
 
-            if !metrics.issues.isEmpty {
+            let issues = metrics.issues.filter { tempo?.source != .device || !TempoCorrection.isTempoIssue($0) }
+            if !issues.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(metrics.issues, id: \.self) { issue in
+                    ForEach(issues, id: \.self) { issue in
                         Label(issue, systemImage: "exclamationmark.triangle")
                             .font(.footnote)
                             .foregroundStyle(Theme.amber)
@@ -352,11 +352,6 @@ struct MetricsCard: View {
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private var videoTempoText: String {
-        let b = metrics.backswingSeconds.map { String(format: "%.2f", $0) } ?? "—"
-        let d = metrics.downswingSeconds.map { String(format: "%.2f", $0) } ?? "—"
-        return "影片量到 \(b) / \(d) 秒"
-    }
 
     private var tilt: String? {
         guard let a = metrics.torsoTiltAddress else { return nil }

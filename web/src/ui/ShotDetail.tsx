@@ -28,7 +28,7 @@ import { ruleCoach } from "../coach/rules";
 import { buildSharePrompt, jpegFile } from "../coach/share";
 import { shiftText, toCm } from "../analysis/units";
 import { clubKind, clubKindLabel, clubMismatch } from "../analysis/clubGuess";
-import { effectiveTempo, MIN_PAIRS, tempoCorrection, tempoSourceLine, validDeviceTempo, withEffectiveTempo, type EffectiveTempo } from "../analysis/tempo";
+import { effectiveTempo, isTempoIssue, MIN_PAIRS, tempoCorrection, tempoSourceLine, validDeviceTempo, withEffectiveTempo, type EffectiveTempo } from "../analysis/tempo";
 import { estimateSpeed, linkableSessions, TORSO_METERS, type SpeedEstimate } from "../speed/estimate";
 import type { DeviceTempo, SimLink } from "../types";
 
@@ -362,14 +362,14 @@ function MetricsCard({ metrics, tempo, cameraAngle, onSeek }: {
         <dt>上桿時間</dt><dd>{fmt(tempo?.backswing ?? metrics.backswingSeconds, (v) => `${v.toFixed(2)} 秒`)}</dd>
         <dt>下桿時間</dt><dd>{fmt(tempo?.downswing ?? metrics.downswingSeconds, (v) => `${v.toFixed(2)} 秒`)}</dd>
         <dt>節奏比</dt><dd>{fmt(tempo?.ratio ?? metrics.tempoRatio, (v) => `${v.toFixed(1)} : 1`)}</dd>
-        {tempo && tempo.source !== "video" && (
-          <>
-            <dt class="tempo-src">{tempo.source === "device" ? "節奏來源：自填設備數據" : `已依 ${tempo.pairs} 球設備數據校正`}</dt>
-            <dd class="tempo-src">
-              影片量到 {fmt(metrics.backswingSeconds, (v) => v.toFixed(2))} / {fmt(metrics.downswingSeconds, (v) => v.toFixed(2))} 秒
-            </dd>
-          </>
-        )}
+        <dt class="tempo-src">節奏來源</dt>
+        <dd class="tempo-src">
+          {tempo?.source === "device"
+            ? "自填設備數據"
+            : tempo?.source === "corrected"
+              ? `影片估計（已依 ${tempo.pairs} 球設備數據校正）`
+              : "影片估計"}
+        </dd>
         <dt>軀幹角度（準備→擊球）</dt>
         <dd>{fmt(metrics.torsoTiltAddress, (a) => (metrics.torsoTiltImpact === undefined ? `${a.toFixed(0)}°` : `${a.toFixed(0)}° → ${metrics.torsoTiltImpact.toFixed(0)}°`))}</dd>
         <dt>頭部位移（準備→擊球）</dt>
@@ -388,7 +388,7 @@ function MetricsCard({ metrics, tempo, cameraAngle, onSeek }: {
         )}
         <dt>有效偵測畫格</dt><dd>{Math.round(metrics.validFrameRatio * 100)}%</dd>
       </dl>
-      {metrics.issues.map((issue) => (
+      {metrics.issues.filter((i) => tempo?.source !== "device" || !isTempoIssue(i)).map((issue) => (
         <p key={issue} class="issue">{issue}</p>
       ))}
       <p class="muted tiny">數據來源：手機本機姿勢偵測（2D）。桿面角、桿頭路徑與球路需另外由模擬器或球路追蹤取得。</p>

@@ -55,4 +55,12 @@ final class TempoCorrectionTests: XCTestCase {
         XCTAssertEqual(m.backswingSeconds, 0.93)
         XCTAssertEqual(try XCTUnwrap(m.tempoRatio), 2.74, accuracy: 0.01)
     }
+
+    func testDropsVideoTempoWarningsWithDeviceData() throws {
+        var s = shot(0.63, 0.3, device: DeviceTempo(backswing: 0.93, downswing: 0.34))
+        s.metrics?.issues = ["這支影片的上桿頂點或擊球時間點判斷不可靠，節奏秒數先不顯示。", "上桿頂點時手部接近或超出畫面邊緣。"]
+        let m = TempoCorrection.coachMetrics(try XCTUnwrap(s.metrics), TempoCorrection.effective(s, videos: []))
+        XCTAssertEqual(m.issues, ["上桿頂點時手部接近或超出畫面邊緣。"])
+        XCTAssertEqual(m.downswingSeconds, 0.34)
+    }
 }

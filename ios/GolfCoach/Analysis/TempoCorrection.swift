@@ -51,19 +51,25 @@ enum TempoCorrection {
         return Effective(backswing: b, downswing: d, ratio: m.tempoRatio ?? b / d, source: .video)
     }
 
-    /// 給教練用的數據：節奏換成最可信的那一組
+    /// 只跟影片節奏秒數有關的提醒（慢動作、節奏判斷不可靠）；有自填設備數據時就不需要
+    static func isTempoIssue(_ issue: String) -> Bool {
+        issue.contains("節奏秒數") || issue.contains("揮桿秒數")
+    }
+
+    /// 給教練用的數據：節奏換成最可信的那一組；有自填設備數據時，影片節奏的提醒一併拿掉
     static func coachMetrics(_ metrics: SwingMetrics, _ tempo: Effective?) -> SwingMetrics {
         guard let tempo, tempo.source != .video else { return metrics }
         var m = metrics
         m.backswingSeconds = tempo.backswing
         m.downswingSeconds = tempo.downswing
         m.tempoRatio = tempo.ratio
+        if tempo.source == .device { m.issues = m.issues.filter { !isTempoIssue($0) } }
         return m
     }
 
     static func sourceLines(_ tempo: Effective?) -> [String] {
         switch tempo?.source {
-        case .device: return ["節奏數據來源：使用者自填的設備數據（比影片準，以此為準）"]
+        case .device: return ["節奏數據來源：使用者自填的設備數據（以此為準，不使用影片量到的節奏）"]
         case .corrected: return ["節奏數據來源：影片量測，已依 \(tempo!.pairs) 球自填設備數據校正"]
         default: return []
         }
