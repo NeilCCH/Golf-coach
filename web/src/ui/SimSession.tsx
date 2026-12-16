@@ -1,3 +1,4 @@
+import { DecimalInput } from "./DecimalInput";
 import { effectiveTempo } from "../analysis/tempo";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { CoachError } from "../coach/client";
@@ -318,22 +319,22 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
         <div class="grid2">
           <label>
             上桿（秒）
-            <input
-              type="number" inputMode="decimal" step="0.01" min="0"
-              value={session.tempo?.backswing ?? ""}
-              onChange={(e) => {
-                const backswing = Number(e.currentTarget.value);
+            <DecimalInput
+              value={session.tempo?.backswing || undefined}
+              placeholder="例：0.93"
+              onValue={(n) => {
+                const backswing = n ?? 0;
                 void update({ tempo: backswing > 0 ? { backswing, downswing: session.tempo?.downswing ?? 0, source: "manual" } : undefined });
               }}
             />
           </label>
           <label>
             下桿（秒）
-            <input
-              type="number" inputMode="decimal" step="0.01" min="0"
-              value={session.tempo?.downswing ?? ""}
-              onChange={(e) => {
-                const downswing = Number(e.currentTarget.value);
+            <DecimalInput
+              value={session.tempo?.downswing || undefined}
+              placeholder="例：0.34"
+              onValue={(n) => {
+                const downswing = n ?? 0;
                 void update({ tempo: { backswing: session.tempo?.backswing ?? 0, downswing, source: "manual" } });
               }}
             />
@@ -513,10 +514,10 @@ export function ShotEditor({ shot, isNew, onSave, onCancel }: { shot: SimShot; i
     Object.fromEntries(SIM_FIELDS.filter((f) => f.directional).map((f) => [f.key, (shot[f.key] ?? 0) < 0 ? "L" : "R"])),
   );
 
-  const setField = (key: SimField, text: string, side = sides[key]) => {
-    const n = Number(text);
-    const value = text.trim() === "" || !Number.isFinite(n) ? undefined : Math.abs(n) * (side === "L" ? -1 : 1);
-    setDraft((d) => ({ ...d, [key]: SIM_FIELDS.find((f) => f.key === key)!.directional ? value : text.trim() === "" ? undefined : n }));
+  const setField = (key: SimField, n: number | undefined, side = sides[key]) => {
+    const directional = SIM_FIELDS.find((f) => f.key === key)!.directional;
+    const value = n === undefined ? undefined : directional ? Math.abs(n) * (side === "L" ? -1 : 1) : n;
+    setDraft((d) => ({ ...d, [key]: value }));
   };
 
   return (
@@ -531,16 +532,22 @@ export function ShotEditor({ shot, isNew, onSave, onCancel }: { shot: SimShot; i
         <div class="grid2">
           {SIM_FIELDS.map((f) => {
             const value = draft[f.key];
-            const shown = value === undefined ? "" : f.directional ? Math.abs(value) : value;
+            const shown = value === undefined ? undefined : f.directional ? Math.abs(value) : value;
             return (
               <label key={f.key} class={f.directional ? "span2" : undefined}>
                 {f.label}{f.unit ? `（${f.unit}）` : ""}
                 <span class="row">
-                  <input
-                    type="number" inputMode="decimal" step="any"
-                    value={shown}
-                    onInput={(e) => setField(f.key, e.currentTarget.value)}
-                  />
+                  <DecimalInput value={shown} allowNegative={f.signed} onValue={(n) => setField(f.key, n)} aria-label={f.label} />
+                  {f.signed && (
+                    <button
+                      type="button"
+                      class="sign-toggle"
+                      aria-label={`${f.label} 正負號`}
+                      onClick={() => value !== undefined && setField(f.key, -value)}
+                    >
+                      ±
+                    </button>
+                  )}
                   {f.directional && (
                     <span class="seg" role="group" aria-label={`${f.label} 方向`}>
                       {(["L", "R"] as const).map((s) => (
@@ -551,7 +558,7 @@ export function ShotEditor({ shot, isNew, onSave, onCancel }: { shot: SimShot; i
                           aria-pressed={sides[f.key] === s}
                           onClick={() => {
                             setSides((x) => ({ ...x, [f.key]: s }));
-                            if (value !== undefined) setField(f.key, String(Math.abs(value)), s);
+                            if (value !== undefined) setField(f.key, Math.abs(value), s);
                           }}
                         >
                           {s}

@@ -47,6 +47,8 @@ enum SimField: String, Codable, CaseIterable, Identifiable, CodingKeyRepresentab
     }
 
     var directional: Bool { [.launchH, .spinAxis, .clubPath, .faceAngle, .lateral].contains(self) }
+    /// 可能是負數、但沒有左右方向的欄位（數字鍵盤沒有負號，要另外給切換鈕）
+    var signed: Bool { [.aoa, .roll].contains(self) }
 
     var digits: Int {
         switch self {

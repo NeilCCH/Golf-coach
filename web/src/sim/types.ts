@@ -32,11 +32,11 @@ export interface SimShot {
 export type SimField = Exclude<keyof SimShot, "id" | "excluded" | "shotType">;
 
 /** 每個欄位的顯示名稱、單位與是否為左右方向 */
-export const SIM_FIELDS: { key: SimField; label: string; unit: string; directional?: boolean; digits: number }[] = [
+export const SIM_FIELDS: { key: SimField; label: string; unit: string; directional?: boolean; signed?: boolean; digits: number }[] = [
   { key: "clubSpeed", label: "桿頭速度 Club Speed", unit: "mph", digits: 1 },
   { key: "ballSpeed", label: "球速 Ball Speed", unit: "mph", digits: 1 },
   { key: "smash", label: "擊球效率 Smash", unit: "", digits: 2 },
-  { key: "aoa", label: "入射角 AOA", unit: "°", digits: 1 },
+  { key: "aoa", label: "入射角 AOA", unit: "°", signed: true, digits: 1 },
   { key: "launchV", label: "起飛角 Launch V", unit: "°", digits: 1 },
   { key: "launchH", label: "出球方向 Launch H", unit: "°", directional: true, digits: 1 },
   { key: "spinLoft", label: "後旋夾角 Spin Loft", unit: "°", digits: 1 },
@@ -48,7 +48,7 @@ export const SIM_FIELDS: { key: SimField; label: string; unit: string; direction
   { key: "height", label: "最高點 Height", unit: "ft", digits: 1 },
   { key: "flightTime", label: "飛行時間 Flight Time", unit: "秒", digits: 1 },
   { key: "carry", label: "飛行距離 Carry", unit: "碼", digits: 1 },
-  { key: "roll", label: "滾動 Roll", unit: "碼", digits: 1 },
+  { key: "roll", label: "滾動 Roll", unit: "碼", signed: true, digits: 1 },
   { key: "total", label: "總距離 Total", unit: "碼", digits: 1 },
   { key: "lateral", label: "左右偏差 Lateral", unit: "碼", directional: true, digits: 1 },
 ];

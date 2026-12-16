@@ -521,6 +521,11 @@ struct SimShotEditor: View {
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .frame(maxWidth: 100)
+                        if f.signed {
+                            Button("±") { texts[f] = Self.flipSign(texts[f] ?? "") }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel("\(f.shortLabel) 正負號")
+                        }
                         if f.directional {
                             Picker(f.shortLabel, selection: Binding(get: { left[f] ?? false }, set: { left[f] = $0 })) {
                                 Text("L").tag(true)
@@ -548,6 +553,13 @@ struct SimShotEditor: View {
                 shotType = shot.shotType ?? ""
             }
         }
+    }
+
+    /// 數字鍵盤沒有負號：切換開頭的「-」
+    static func flipSign(_ text: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty { return "-" }
+        return t.hasPrefix("-") ? String(t.dropFirst()) : "-" + t
     }
 
     private func build() -> SimShot {
