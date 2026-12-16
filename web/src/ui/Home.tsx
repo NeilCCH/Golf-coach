@@ -23,6 +23,14 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
   const fileInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const [showInstall, setShowInstall] = useState(!isStandalone());
+  const [ask, setAsk] = useState<"capture" | "upload">();
+
+  const confirmSetup = () => {
+    const mode = ask;
+    setAsk(undefined);
+    if (mode === "capture") location.hash = "#/capture";
+    else fileInput.current?.click();
+  };
 
   const pickFile = async (e: Event) => {
     const input = e.currentTarget as HTMLInputElement;
@@ -71,15 +79,15 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
         </a>
       )}
 
-      <a class="hero" href="#/capture">
+      <button type="button" class="hero" onClick={() => setAsk("capture")}>
         <span class="hero-dot" aria-hidden="true"><span /></span>
         <span>
           <strong>即時拍攝</strong>
           <small>一次一球，最長 {MAX_RECORDING_SECONDS} 秒</small>
         </span>
-      </a>
+      </button>
 
-      <button type="button" class="card-button" onClick={() => fileInput.current?.click()} disabled={importing}>
+      <button type="button" class="card-button" onClick={() => setAsk("upload")} disabled={importing}>
         <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="M21 15l-5-5L5 21" /></svg>
         <span>
           <strong>{importing ? "匯入中…" : "上傳影片"}</strong>
@@ -95,36 +103,6 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
           <small>拍下模擬器螢幕或手動輸入，對照理想區間、找出打點與路徑問題</small>
         </span>
       </button>
-
-      <section class="card">
-        <h2>拍攝設定</h2>
-        <div class="grid2">
-          <label>
-            球桿
-            <select value={setup.club} onChange={(e) => onSetupChange({ ...setup, club: e.currentTarget.value })}>
-              {clubOptions(setup.club).map((c) => <option key={c}>{c}</option>)}
-            </select>
-          </label>
-          <label>
-            慣用手
-            <select value={setup.handedness} onChange={(e) => onSetupChange({ ...setup, handedness: e.currentTarget.value as Handedness })}>
-              {(Object.keys(handednessLabel) as Handedness[]).map((h) => <option key={h} value={h}>{handednessLabel[h]}</option>)}
-            </select>
-          </label>
-          <label>
-            機位
-            <select value={setup.cameraAngle} onChange={(e) => onSetupChange({ ...setup, cameraAngle: e.currentTarget.value as CameraAngle })}>
-              {(Object.keys(cameraAngleLabel) as CameraAngle[]).map((a) => <option key={a} value={a}>{cameraAngleLabel[a]}</option>)}
-            </select>
-          </label>
-          <label>
-            練習目標
-            <select value={setup.goal} onChange={(e) => onSetupChange({ ...setup, goal: e.currentTarget.value })}>
-              {GOALS.map((g) => <option key={g}>{g}</option>)}
-            </select>
-          </label>
-        </div>
-      </section>
 
       {simSessions.length > 0 && (
         <section>
@@ -186,6 +164,50 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
           ))}
         </ul>
       </section>
+      {ask && (
+        <div class="sheet-backdrop" onClick={(e) => { if (e.target === e.currentTarget) setAsk(undefined); }}>
+          <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+            <h2 id="setup-title">這一球的設定</h2>
+            <p class="muted small">先確認球桿和機位，分析和教練建議都會用到。下次會記住這次的選擇。</p>
+            <SetupFields setup={setup} onChange={onSetupChange} />
+            <button type="button" class="button primary" onClick={confirmSetup}>
+              {ask === "capture" ? "開始拍攝" : "選擇影片"}
+            </button>
+            <button type="button" class="link" onClick={() => setAsk(undefined)}>取消</button>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SetupFields({ setup, onChange }: { setup: ShotSetup; onChange: (s: ShotSetup) => void }) {
+  return (
+    <div class="grid2">
+      <label>
+        球桿
+        <select value={setup.club} onChange={(e) => onChange({ ...setup, club: e.currentTarget.value })}>
+          {clubOptions(setup.club).map((c) => <option key={c}>{c}</option>)}
+        </select>
+      </label>
+      <label>
+        慣用手
+        <select value={setup.handedness} onChange={(e) => onChange({ ...setup, handedness: e.currentTarget.value as Handedness })}>
+          {(Object.keys(handednessLabel) as Handedness[]).map((h) => <option key={h} value={h}>{handednessLabel[h]}</option>)}
+        </select>
+      </label>
+      <label>
+        機位
+        <select value={setup.cameraAngle} onChange={(e) => onChange({ ...setup, cameraAngle: e.currentTarget.value as CameraAngle })}>
+          {(Object.keys(cameraAngleLabel) as CameraAngle[]).map((a) => <option key={a} value={a}>{cameraAngleLabel[a]}</option>)}
+        </select>
+      </label>
+      <label>
+        練習目標
+        <select value={setup.goal} onChange={(e) => onChange({ ...setup, goal: e.currentTarget.value })}>
+          {GOALS.map((g) => <option key={g}>{g}</option>)}
+        </select>
+      </label>
     </div>
   );
 }

@@ -15,6 +15,9 @@ struct HomeView: View {
     @State private var pickedItem: PhotosPickerItem?
     @State private var importing = false
     @State private var errorMessage: String?
+    @State private var setupAsk: SetupAsk?
+    @State private var afterSetup: SetupAsk?
+    @State private var showPicker = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -35,7 +38,7 @@ struct HomeView: View {
                 }
                 Section {
                     Button {
-                        showCamera = true
+                        setupAsk = .capture
                     } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
@@ -49,7 +52,9 @@ struct HomeView: View {
                         .padding(.vertical, 6)
                     }
 
-                    PhotosPicker(selection: $pickedItem, matching: .videos) {
+                    Button {
+                        setupAsk = .upload
+                    } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("上傳影片").font(.headline)
@@ -78,10 +83,6 @@ struct HomeView: View {
                         }
                         .padding(.vertical, 6)
                     }
-                }
-
-                Section("拍攝設定") {
-                    SetupFields(setup: $store.setup)
                 }
 
                 if !sims.sessions.isEmpty {
@@ -149,6 +150,21 @@ struct HomeView: View {
             }
             .environmentObject(store)
         }
+        .sheet(item: $setupAsk, onDismiss: {
+            switch afterSetup {
+            case .capture: showCamera = true
+            case .upload: showPicker = true
+            case nil: break
+            }
+            afterSetup = nil
+        }) { ask in
+            SetupSheet(setup: $store.setup, ask: ask) {
+                afterSetup = ask
+                setupAsk = nil
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .photosPicker(isPresented: $showPicker, selection: $pickedItem, matching: .videos)
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
@@ -229,6 +245,48 @@ struct PickedVideo: Transferable {
                 .appendingPathExtension(ext)
             try FileManager.default.copyItem(at: received.file, to: destination)
             return PickedVideo(url: destination)
+        }
+    }
+}
+
+enum SetupAsk: String, Identifiable {
+    case capture, upload
+    var id: String { rawValue }
+}
+
+/// Asked right before recording or importing, so the club and camera angle are never left at a stale value.
+struct SetupSheet: View {
+    @Binding var setup: ShotSetup
+    let ask: SetupAsk
+    let onConfirm: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    SetupFields(setup: $setup)
+                } footer: {
+                    Text("分析和教練建議都會用到這些設定。下次會記住這次的選擇。")
+                }
+                Section {
+                    Button(action: onConfirm) {
+                        Text(ask == .capture ? "開始拍攝" : "選擇影片")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
+            }
+            .navigationTitle("這一球的設定")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
         }
     }
 }

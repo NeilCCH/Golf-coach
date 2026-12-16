@@ -240,3 +240,15 @@ select, input:not([type]), input[type="password"], input[type="text"], input[typ
 /* 球桿檢查提醒 */
 .club-check { border-left: 4px solid var(--amber, #c98a12); }
 .row.wrap { flex-wrap: wrap; gap: 8px; }
+
+button.hero { border: 0; width: 100%; text-align: left; cursor: pointer; font: inherit; }
+.sheet-backdrop {
+  position: fixed; inset: 0; background: rgba(15, 20, 30, .45); z-index: 50;
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.sheet {
+  background: var(--card); width: 100%; max-width: 560px; border-radius: 20px 20px 0 0;
+  padding: 20px 16px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px;
+}
+.sheet h2 { margin: 0; }
+.sheet p { margin: 0; }
