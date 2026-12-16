@@ -1,4 +1,5 @@
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
+import { makeAvatar } from "./avatar";
 import { computeInsights, MIN_SHOTS_FOR_COMPARISON } from "../profile/insights";
 import {
   CARRY_OPTIONS, FREQUENCY_OPTIONS, GOAL_OPTIONS, LIMITATION_OPTIONS, MISS_OPTIONS, SCORE_OPTIONS, VENUE_OPTIONS, YEARS_OPTIONS,
@@ -77,6 +78,28 @@ export function Profile({ setup, onSetupChange, simSessions, videoShots }: Props
   const order = (club: string) => (CLUBS.includes(club) ? CLUBS.indexOf(club) : CLUBS.length);
   const sortedBag = bag.slice().sort((a, b) => order(a.club) - order(b.club));
 
+  const [avatar, setAvatar] = useState(() => settings.avatar);
+  const [avatarError, setAvatarError] = useState<string>();
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const pickAvatar = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    setAvatarError(undefined);
+    try {
+      const url = await makeAvatar(file);
+      settings.avatar = url;
+      setAvatar(url);
+    } catch {
+      setAvatarError("這張照片讀不出來，換一張試試（HEIC 可以先在相簿轉成 JPEG）。");
+    }
+  };
+  const removeAvatar = () => {
+    settings.avatar = undefined;
+    setAvatar(undefined);
+  };
+
   const insights = useMemo(() => computeInsights(simSessions, videoShots, settings.profile), [simSessions, videoShots, profileSaved]);
   const edit = (patch: Partial<PlayerProfile>) => {
     setProfile((p) => ({ ...p, ...patch }));
@@ -104,6 +127,22 @@ export function Profile({ setup, onSetupChange, simSessions, videoShots }: Props
         </a>
         <h1 class="h-small grow">我的球友檔案</h1>
       </header>
+
+      <section class="avatar-row">
+        <button type="button" class="avatar-large" onClick={() => avatarInput.current?.click()} aria-label={avatar ? "更換頭像" : "設定頭像"}>
+          {avatar ? <img src={avatar} alt="我的頭像" /> : <PersonIcon size={40} />}
+        </button>
+        <span class="grow">
+          <strong>頭像</strong>
+          <small class="muted block">只存在這台裝置，不會傳給 AI 教練。</small>
+          <span class="row">
+            <button type="button" class="link" onClick={() => avatarInput.current?.click()}>{avatar ? "更換照片" : "選擇照片"}</button>
+            {avatar && <button type="button" class="link danger" onClick={removeAvatar}>移除</button>}
+          </span>
+          {avatarError && <small class="amber block">{avatarError}</small>}
+        </span>
+        <input ref={avatarInput} type="file" accept="image/*" hidden onChange={pickAvatar} />
+      </section>
 
       <p class="muted small">
         分三層：你自己才知道的事（下面這份問卷）、你的球袋，以及 App 從模擬器和揮桿影片累積算出的特性。三者都會交給 AI 教練參考。
@@ -434,5 +473,11 @@ function SpecLookup({ club, onApply, onClear }: { club: BagClub; onApply: (s: Cl
         </div>
       )}
     </div>
+  );
+}
+
+export function PersonIcon({ size = 22 }: { size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>
   );
 }

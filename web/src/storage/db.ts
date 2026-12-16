@@ -76,6 +76,7 @@ const KEY_SETUP = "golfcoach.setup";
 const KEY_EQUIPMENT = "golfcoach.equipment";
 const KEY_BAG = "golfcoach.bag";
 const KEY_PROFILE = "golfcoach.profile";
+const KEY_AVATAR = "golfcoach.avatar";
 
 function readJson<T>(key: string): T | undefined {
   try {
@@ -110,6 +111,14 @@ export const settings = {
   },
   set setup(v: unknown) {
     localStorage.setItem(KEY_SETUP, JSON.stringify(v));
+  },
+  /** 頭像（縮小後的 JPEG data URL），只存在這台裝置，不會送給 AI */
+  get avatar(): string | undefined {
+    return localStorage.getItem(KEY_AVATAR) ?? undefined;
+  },
+  set avatar(v: string | undefined) {
+    if (v) localStorage.setItem(KEY_AVATAR, v);
+    else localStorage.removeItem(KEY_AVATAR);
   },
   /** 球友檔案（自述的部分） */
   get profile(): PlayerProfile | undefined {

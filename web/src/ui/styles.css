@@ -252,3 +252,14 @@ button.hero { border: 0; width: 100%; text-align: left; cursor: pointer; font: i
 }
 .sheet h2 { margin: 0; }
 .sheet p { margin: 0; }
+
+.avatar-row { display: flex; align-items: center; gap: 16px; }
+.avatar-large {
+  width: 80px; height: 80px; border-radius: 40px; flex-shrink: 0; overflow: hidden; padding: 0; cursor: pointer;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted);
+  display: flex; align-items: center; justify-content: center;
+}
+.avatar-large img, .avatar-button img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-button { overflow: hidden; padding: 0; }
+.block { display: block; }
+.avatar-row .link { padding-left: 0; padding-right: 16px; }

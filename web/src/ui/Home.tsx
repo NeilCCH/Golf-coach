@@ -2,6 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import { clubOptions, GOALS, cameraAngleLabel, handednessLabel, sourceLabel } from "../types";
 import type { CameraAngle, Handedness, ShotRecord, ShotSetup } from "../types";
 import { MAX_RECORDING_SECONDS } from "./Capture";
+import { PersonIcon } from "./Profile";
 import { settings } from "../storage/db";
 import { analyzeSession } from "../sim/diagnose";
 import { activeShots, average, type SimSession } from "../sim/types";
@@ -23,6 +24,7 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
   const fileInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const [showInstall, setShowInstall] = useState(!isStandalone());
+  const avatar = settings.avatar;
   const [ask, setAsk] = useState<"capture" | "upload">();
 
   const confirmSetup = () => {
@@ -53,8 +55,8 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
           <h1>今天練什麼？</h1>
         </div>
         <span class="row">
-        <a class="icon-button" href="#/profile" aria-label="我的球友檔案">
-          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>
+        <a class={avatar ? "icon-button avatar-button" : "icon-button"} href="#/profile" aria-label="我的球友檔案">
+          {avatar ? <img src={avatar} alt="" /> : <PersonIcon />}
         </a>
         <a class="icon-button" href="#/settings" aria-label="設定">
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></svg>

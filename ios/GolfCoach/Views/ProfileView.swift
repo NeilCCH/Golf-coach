@@ -121,6 +121,8 @@ struct ProfileView: View {
     var body: some View {
         NavigationStack {
             Form {
+                AvatarSection()
+
                 Section {
                     Picker("慣用手", selection: $draft.handedness) {
                         ForEach(Handedness.allCases) { Text($0.label).tag($0) }

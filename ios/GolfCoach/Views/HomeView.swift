@@ -116,7 +116,7 @@ struct HomeView: View {
             .navigationTitle("高球教練")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showProfile = true } label: { Image(systemName: "person.crop.circle") }
+                    Button { showProfile = true } label: { AvatarImage(data: profileStore.avatar) }
                         .accessibilityLabel("球友檔案")
                 }
                 ToolbarItem(placement: .topBarTrailing) {

@@ -65,9 +65,29 @@ final class ProfileStore: ObservableObject {
     }
     private static let key = "playerProfile"
 
+    /// 頭像（縮小後的 JPEG），存成 App 裡的檔案，只留在這支手機，不會送給 AI。
+    @Published private(set) var avatar: Data?
+
+    private static var avatarURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return dir.appendingPathComponent("avatar.jpg")
+    }
+
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.key) {
             profile = try? JSONDecoder().decode(PlayerProfile.self, from: data)
+        }
+        avatar = try? Data(contentsOf: Self.avatarURL)
+    }
+
+    func setAvatar(_ data: Data?) {
+        avatar = data
+        let url = Self.avatarURL
+        if let data {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: [.atomic, .completeFileProtection])
+        } else {
+            try? FileManager.default.removeItem(at: url)
         }
     }
 
