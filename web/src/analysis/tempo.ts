@@ -1,4 +1,4 @@
-import { ANALYZER_VERSION, type DeviceTempo, type ShotRecord, type SwingMetrics } from "../types";
+import { hasCurrentTempo, type DeviceTempo, type ShotRecord, type SwingMetrics } from "../types";
 
 /**
  * 自填設備數據（手錶、感測器等量到的上桿／下桿秒數）比影片準：
@@ -35,7 +35,7 @@ export function tempoCorrection(videoShots: ShotRecord[], excludeShotId?: string
       validDeviceTempo(s.deviceTempo) &&
       s.metrics?.backswingSeconds !== undefined &&
       s.metrics.downswingSeconds !== undefined &&
-      (s.metrics.analyzerVersion ?? 1) === ANALYZER_VERSION,
+      hasCurrentTempo(s.metrics),
   );
   if (pairs.length < MIN_PAIRS) return undefined;
   return {
@@ -53,7 +53,7 @@ export function effectiveTempo(shot: ShotRecord, videoShots: ShotRecord[]): Effe
   }
   const m = shot.metrics;
   if (m?.backswingSeconds === undefined || m.downswingSeconds === undefined) return undefined;
-  const c = (m.analyzerVersion ?? 1) === ANALYZER_VERSION ? tempoCorrection(videoShots, shot.id) : undefined;
+  const c = hasCurrentTempo(m) ? tempoCorrection(videoShots, shot.id) : undefined;
   if (c) {
     const backswing = m.backswingSeconds + c.backswing;
     const downswing = m.downswingSeconds + c.downswing;

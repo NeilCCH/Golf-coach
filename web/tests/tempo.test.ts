@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { effectiveTempo, tempoCorrection, tempoSourceLine, withEffectiveTempo } from "../src/analysis/tempo";
-import { ANALYZER_VERSION, type DeviceTempo, type ShotRecord } from "../src/types";
+import { ANALYZER_VERSION, TEMPO_ANALYZER_VERSION, type DeviceTempo, type ShotRecord } from "../src/types";
 
 function shot(id: string, back: number, down: number, device?: DeviceTempo, version = ANALYZER_VERSION): ShotRecord {
   return {
@@ -44,7 +44,7 @@ describe("device tempo", () => {
   });
 
   it("ignores pairs analyzed with an older method", () => {
-    const old = paired.map((s) => ({ ...s, metrics: { ...s.metrics!, analyzerVersion: ANALYZER_VERSION - 1 } }));
+    const old = paired.map((s) => ({ ...s, metrics: { ...s.metrics!, analyzerVersion: TEMPO_ANALYZER_VERSION - 1 } }));
     expect(tempoCorrection(old)).toBeUndefined();
   });
 

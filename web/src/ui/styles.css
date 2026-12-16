@@ -236,3 +236,7 @@ select, input:not([type]), input[type="password"], input[type="text"], input[typ
 .device-tempo h2 { margin: 0; }
 .device-tempo label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .metrics .tempo-src { font-size: 12px; color: var(--muted); }
+
+/* 球桿檢查提醒 */
+.club-check { border-left: 4px solid var(--amber, #c98a12); }
+.row.wrap { flex-wrap: wrap; gap: 8px; }

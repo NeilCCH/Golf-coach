@@ -67,11 +67,15 @@ describe("speed estimate", () => {
   it("needs enough calibration shots", () => {
     const e = estimateSpeed(shot("x", "7 號鐵", 7), calib.slice(0, MIN_POINTS - 1), [])!;
     expect(e.calibrated).toBe(MIN_POINTS - 1);
-    // 還沒校正：一般比例粗估，範圍 ±20%
+    // 還沒校正：一般比例粗估，再往這支桿已知的模擬器桿速拉
     expect(e.calibratedModel).toBe(false);
+    expect(e.prior?.source).toBe("sim");
     const c = e.clubSpeed!;
-    expect(c.value).toBeCloseTo(5.9 * 7 * lengthFactor("7 號鐵"), 5);
-    expect(c.hi - c.lo).toBeCloseTo(c.value * 0.4, 5);
+    const raw = 5.9 * 7 * lengthFactor("7 號鐵");
+    const lo = Math.min(raw, e.prior!.value);
+    const hi = Math.max(raw, e.prior!.value);
+    expect(c.value).toBeGreaterThan(lo);
+    expect(c.value).toBeLessThan(hi);
     expect(e.carry).toBeDefined();
   });
 
@@ -141,5 +145,36 @@ describe("club lengths for woods and hybrids", () => {
     const lengths = names.map(clubLength);
     for (let i = 1; i < lengths.length; i++) expect(lengths[i]).toBeLessThan(lengths[i - 1]);
     expect(clubLength("混血桿")).toBe(40.5);
+  });
+});
+
+describe("uncalibrated estimate stays realistic", () => {
+  const base = (hand: number): ShotRecord => ({
+    id: "x", createdAt: 0, source: "camera", mimeType: "video/mp4", playbackSpeed: "realTime",
+    setup: { club: "1 號木", handedness: "right", cameraAngle: "faceOn", goal: "" },
+    metrics: { phases: {}, validFrameRatio: 1, analyzedFrameCount: 100, issues: [], handSpeed: hand, downswingFrames: 20 },
+  } as ShotRecord);
+
+  it("caps an implausibly fast video at the driver limit", () => {
+    const e = estimateSpeed(base(40), [], [])!;
+    expect(e.clubSpeed!.value).toBeLessThanOrEqual(125);
+    expect(e.capped).toBe(true);
+  });
+
+  it("pulls a rough estimate toward the player's own simulator speeds", () => {
+    const sim: SimSession = {
+      id: "s", createdAt: 0, club: "1 號木", handedness: "right", device: "", note: "",
+      shots: [98, 100, 101, 99, 102].map((c, i) => ({ id: `${i}`, clubSpeed: c })),
+    } as SimSession;
+    const e = estimateSpeed(base(22), [], [sim])!; // 一般比例約 130 mph
+    expect(e.prior?.source).toBe("sim");
+    expect(e.clubSpeed!.value).toBeGreaterThan(95);
+    expect(e.clubSpeed!.value).toBeLessThan(108);
+  });
+
+  it("uses the self-estimated driver carry when there is no simulator data", () => {
+    const e = estimateSpeed(base(22), [], [], "200–220 碼")!;
+    expect(e.prior?.source).toBe("profile");
+    expect(e.clubSpeed!.value).toBeLessThan(110);
   });
 });

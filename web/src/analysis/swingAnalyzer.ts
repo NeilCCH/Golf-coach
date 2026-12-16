@@ -193,6 +193,7 @@ export function analyzeSwing(sequence: PoseSequence, timeScale = 1): SwingMetric
   }
 
   metrics.torsoTiltAddress = plausibleTilt(torsoTilt(samples[addressIndex].frame, ar));
+  Object.assign(metrics, addressPosture(samples.slice(Math.max(0, addressIndex - 4), addressIndex + 1).map((s) => s.frame), ar));
   metrics.torsoTiltTop = plausibleTilt(torsoTilt(samples[top].frame, ar));
 
   // 6. 出框檢查
@@ -203,6 +204,39 @@ export function analyzeSwing(sequence: PoseSequence, timeScale = 1): SwingMetric
   }
   return metrics;
 }
+/**
+ * 準備姿勢的站姿：用來猜拿的是木桿還是鐵桿（球桿越長，站得越寬、手離身體越遠）。
+ * stance＝兩腳踝寬度÷兩肩寬度（正面才有意義）；reach＝雙手離骨盆的水平距離÷軀幹長（後方才有意義）。
+ * 取準備姿勢前幾格的中位數，減少單格抖動。
+ */
+function addressPosture(frames: PoseFrame[], ar: number): { addressStance?: number; addressReach?: number } {
+  const stances: number[] = [];
+  const reaches: number[] = [];
+  for (const f of frames) {
+    const la = point(f, "leftAnkle", ar), ra = point(f, "rightAnkle", ar);
+    const ls = point(f, "leftShoulder", ar), rs = point(f, "rightShoulder", ar);
+    if (la && ra && ls && rs && Math.abs(ls.x - rs.x) > 0.02) stances.push(Math.abs(la.x - ra.x) / Math.abs(ls.x - rs.x));
+    const torso = torsoVector(f, ar);
+    const root = point(f, "root", ar);
+    const wrists = (["leftWrist", "rightWrist"] as const).map((j) => point(f, j, ar)).filter((p): p is Point => !!p);
+    if (torso && root && wrists.length > 0) {
+      const len = Math.hypot(torso.x, torso.y);
+      const wx = wrists.reduce((a, w) => a + w.x, 0) / wrists.length;
+      if (len > 0.01) reaches.push(Math.abs(wx - root.x) / len);
+    }
+  }
+  const out: { addressStance?: number; addressReach?: number } = {};
+  if (stances.length >= 2) {
+    const v = median(stances);
+    if (v > 0.3 && v < 3) out.addressStance = v;
+  }
+  if (reaches.length >= 2) {
+    const v = median(reaches);
+    if (v < 2) out.addressReach = v;
+  }
+  return out;
+}
+
 export function torsoTilt(frame: PoseFrame, ar: number): number | undefined {
   const v = torsoVector(frame, ar);
   if (!v || v.y <= 0) return undefined;
@@ -282,12 +316,15 @@ function peakHandSpeed(
   const xs = medianFilter(samples.slice(lo, hi + 1).map((s) => s.hands.x), 1);
   const ys = medianFilter(samples.slice(lo, hi + 1).map((s) => s.hands.y), 1);
   const scale = timeScale > 0 ? timeScale : 1;
-  let best = 0;
+  const speeds: number[] = [];
   for (let i = top - lo + 1; i <= impact - lo - 1; i++) {
     const dt = (samples[lo + i + 1].time - samples[lo + i - 1].time) * scale;
     if (dt <= 0) continue;
-    best = Math.max(best, Math.hypot(xs[i + 1] - xs[i - 1], ys[i + 1] - ys[i - 1]) / dt);
+    speeds.push(Math.hypot(xs[i + 1] - xs[i - 1], ys[i + 1] - ys[i - 1]) / dt);
   }
+  // 取第二快的一格：單一格的姿勢偵測跳動常讓最高值偏大
+  speeds.sort((a, b) => b - a);
+  const best = speeds.length >= 3 ? speeds[1] : speeds[0] ?? 0;
   return best > 0 ? { value: best / length } : undefined;
 }
 

@@ -86,3 +86,23 @@ describe("photo quirks", () => {
     expect(shot.flightTime).toBe(5.7);
   });
 });
+
+describe("findClub", () => {
+  it("maps simulator club names to the app's clubs", async () => {
+    const { findClub } = await import("../src/sim/ocrParse");
+    expect(findClub(["Club", "Driver"])).toBe("1 號木");
+    expect(findClub(["3", "Wood"])).toBe("3 號木");
+    expect(findClub(["7i"])).toBe("7 號鐵");
+    expect(findClub(["4", "Hybrid"])).toBe("4 號小雞腿");
+    expect(findClub(["PW"])).toBe("P 桿");
+    expect(findClub(["Sand", "Wedge"])).toBe("S 桿");
+    expect(findClub(["Ball", "Standard"])).toBeUndefined();
+  });
+
+  it("reports the club with the parsed shot", () => {
+    const w = [...words(20, 20, "Club"), ...words(20, 50, "Driver", 36), ...words(260, 20, "Carry yds"), ...words(260, 50, "222.3", 36)];
+    const r = parseSimWords(w);
+    expect(r.club).toBe("1 號木");
+    expect(r.shot.carry).toBe(222.3);
+  });
+});

@@ -35,6 +35,8 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
   const [editing, setEditing] = useState<SimShot>();
   const [reading, setReading] = useState(false);
   const [readNotes, setReadNotes] = useState<string>();
+  /** 照片上認出的球桿和這個場次記的不一樣時，提示要不要改 */
+  const [clubHint, setClubHint] = useState<string>();
   const [coaching, setCoaching] = useState(false);
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState(false);
@@ -76,9 +78,23 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
   const readPhotosLocally = async (files: File[]) => {
     const { readSimPhotoLocally } = await import("../sim/ocr");
     const shots: SimShot[] = [];
+    let club: string | undefined;
     for (const file of files) {
-      const { shot, found } = await readSimPhotoLocally(file);
-      if (found >= 2) shots.push({ id: crypto.randomUUID(), ...shot });
+      const r = await readSimPhotoLocally(file);
+      if (r.found >= 2) shots.push({ id: crypto.randomUUID(), ...r.shot });
+      club ??= r.club;
+    }
+    setClubHint(undefined);
+    // 畫面上有顯示球桿：場次還沒有數據就直接改，已經有數據就先問
+    let clubPatch: Partial<Session> = {};
+    let clubNote = "";
+    if (club && club !== session.club) {
+      if (session.shots.length === 0) {
+        clubPatch = { club, equipment: bagClubFor(club) };
+        clubNote = `已依模擬器畫面把球桿改成 ${club}。`;
+      } else {
+        setClubHint(club);
+      }
     }
     if (shots.length === 0) {
       setError("照片中認不出模擬器數字。請正對螢幕、拍清楚一點，或改用手動輸入。");
@@ -86,12 +102,13 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
     }
     if (shots.length === 1) {
       // 只有一張：直接打開編輯畫面，確認後再存
+      if (clubPatch.club) await update(clubPatch);
       setEditing(shots[0]);
-      setReadNotes("已用本機辨識讀出數字，請在下方對照螢幕檢查，沒讀到的欄位可以補上，再按儲存。");
+      setReadNotes(`${clubNote}已用本機辨識讀出數字，請在下方對照螢幕檢查，沒讀到的欄位可以補上，再按儲存。`);
       return;
     }
-    await update({ shots: [...session.shots, ...shots] });
-    setReadNotes(`已用本機辨識讀出 ${shots.length} 球。請點每一球對照螢幕檢查，尤其是左右方向。`);
+    await update({ ...clubPatch, shots: [...session.shots, ...shots] });
+    setReadNotes(`${clubNote}已用本機辨識讀出 ${shots.length} 球。請點每一球對照螢幕檢查，尤其是左右方向。`);
   };
 
   const saveShot = async (shot: SimShot) => {
@@ -238,6 +255,17 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
             : "拍模擬器結果畫面或選截圖，手機本機就能讀出數字（不用 API Key；第一次使用要下載約 7 MB 辨識資料）。一張圖算一球，讀完請對照螢幕檢查。"}
         </p>
         {readNotes && <p class="notice small" role="status">{readNotes}</p>}
+        {clubHint && clubHint !== session.club && (
+          <div class="notice small" role="status">
+            模擬器畫面顯示的球桿是 {clubHint}，這個場次記的是 {session.club}。
+            <div class="row">
+              <button type="button" class="button small-button" onClick={() => { void update({ club: clubHint, equipment: bagClubFor(clubHint) }); setClubHint(undefined); }}>
+                改成 {clubHint}
+              </button>
+              <button type="button" class="button small-button" onClick={() => setClubHint(undefined)}>不用</button>
+            </div>
+          </div>
+        )}
       </section>
 
       {editing && (

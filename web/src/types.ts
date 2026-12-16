@@ -8,7 +8,7 @@ export const handednessLabel: Record<Handedness, string> = { right: "右手", le
 export const cameraAngleLabel: Record<CameraAngle, string> = { downTheLine: "後方（沿目標線）", faceOn: "正面" };
 export const sourceLabel: Record<VideoSource, string> = { camera: "App 內錄影", library: "相簿匯入" };
 export const playbackSpeedLabel: Record<PlaybackSpeed, string> = {
-  realTime: "正常速度",
+  realTime: "1 倍速（正常）",
   slow4x: "已放慢 4 倍",
   slow8x: "已放慢 8 倍",
 };
@@ -94,6 +94,9 @@ export interface SwingMetrics {
   handSpeed?: number;
   /** 頂點到擊球之間的取樣格數，越多手速越準 */
   downswingFrames?: number;
+  /** 準備姿勢：兩腳踝寬÷兩肩寬（正面）、雙手離骨盆水平距離÷軀幹長（後方）；用來猜木桿或鐵桿 */
+  addressStance?: number;
+  addressReach?: number;
   /** 分析方法版本；比 ANALYZER_VERSION 舊就提示重新分析 */
   analyzerVersion?: number;
   validFrameRatio: number;
@@ -101,8 +104,14 @@ export interface SwingMetrics {
   issues: string[];
 }
 
-/** 揮桿分析方法版本：2＝修正手出框、起始畫格的階段判斷並加入手速；3＝起桿點更靈敏 */
-export const ANALYZER_VERSION = 3;
+/** 揮桿分析方法版本：2＝修正手出框、起始畫格的階段判斷並加入手速；3＝起桿點更靈敏；4＝記錄準備站姿（猜球桿） */
+export const ANALYZER_VERSION = 4;
+/** 上桿／下桿時間判斷最後一次改變的版本；之後的版本節奏秒數相同，可以一起用來校正 */
+export const TEMPO_ANALYZER_VERSION = 3;
+
+export function hasCurrentTempo(m: SwingMetrics): boolean {
+  return (m.analyzerVersion ?? 1) >= TEMPO_ANALYZER_VERSION;
+}
 
 export function hasSwing(m: SwingMetrics): boolean {
   return m.phases.top !== undefined && m.phases.impact !== undefined;
@@ -147,6 +156,8 @@ export interface ShotRecord {
   simLink?: SimLink;
   /** 自填設備數據：手錶或感測器量到的節奏（真實秒數） */
   deviceTempo?: DeviceTempo;
+  /** 球友確認過球桿沒記錯（不再提醒「看起來像木桿／鐵桿」） */
+  clubChecked?: boolean;
   coach?: CoachFeedback;
   coachedAt?: number;
 }

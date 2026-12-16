@@ -133,6 +133,49 @@ export interface SpeedEstimate {
   lowFrameRate: boolean;
   /** true＝用你的配對數據校正過；false＝一般比例粗估 */
   calibratedModel?: boolean;
+  /** 沒有配對校正時，拿來修正粗估的參考：你模擬器這支桿的桿速，或自估的一號木距離 */
+  prior?: { source: "sim" | "profile"; value: number; n?: number };
+  /** 影片算出來的桿速高得不合理，已壓回上限 */
+  capped?: boolean;
+}
+
+/** 一號木桿速合理上限（mph）；職業選手平均約 115，長打選手才超過 120–125 */
+export const MAX_DRIVER_MPH = 125;
+
+/** 自估一號木飛行距離（設定裡的選項）→ 大約的一號木桿速 */
+const PROFILE_CARRY: [RegExp, number][] = [
+  [/180 碼以下/, 170],
+  [/180–200/, 190],
+  [/200–220/, 210],
+  [/220–240/, 230],
+  [/240–260/, 250],
+  [/260 碼以上/, 270],
+];
+
+/** 你這支桿的模擬器桿速（模擬器紀錄＋其他影片對應的實測） */
+function personalClubSpeeds(club: string, simSessions: SimSession[], videoShots: ShotRecord[], excludeShotId: string): number[] {
+  const out: number[] = [];
+  const seen = new Set<string>();
+  for (const session of simSessions) {
+    if (session.club !== club) continue;
+    for (const raw of activeShots(session)) {
+      seen.add(raw.id);
+      if (raw.clubSpeed) out.push(raw.clubSpeed);
+    }
+  }
+  for (const v of videoShots) {
+    const l = v.simLink;
+    if (v.id === excludeShotId || v.setup.club !== club || !l?.clubSpeed || (l.simShotId && seen.has(l.simShotId))) continue;
+    out.push(l.clubSpeed);
+  }
+  return out;
+}
+
+/** 兩個估計依誤差加權平均（誤差越小權重越大） */
+function blend(a: number, sa: number, b: number, sb: number): { value: number; sd: number } {
+  const wa = 1 / (sa * sa);
+  const wb = 1 / (sb * sb);
+  return { value: (a * wa + b * wb) / (wa + wb), sd: Math.sqrt(1 / (wa + wb)) };
 }
 
 /**
@@ -168,7 +211,12 @@ function personalRatios(club: string, simSessions: SimSession[], videoShots: Sho
   return { carry, smash };
 }
 
-export function estimateSpeed(shot: ShotRecord, videoShots: ShotRecord[], simSessions: SimSession[]): SpeedEstimate | undefined {
+export function estimateSpeed(
+  shot: ShotRecord,
+  videoShots: ShotRecord[],
+  simSessions: SimSession[],
+  profileDriverCarry?: string,
+): SpeedEstimate | undefined {
   const hand = shot.metrics?.handSpeed;
   if (!hand) return undefined;
   const angle = shot.setup.cameraAngle;
@@ -186,12 +234,45 @@ export function estimateSpeed(shot: ShotRecord, videoShots: ShotRecord[], simSes
     estimate.actual = { clubSpeed, ballSpeed, carry };
   }
   const model = fitModel(points);
-  // 還沒校正：用一般比例粗估，範圍放寬到 ±20%
-  const k = model?.k ?? GENERIC_K[angle];
-  const v = k * hand * lengthFactor(shot.setup.club);
+  const club = shot.setup.club;
+  const factor = lengthFactor(club);
+  const frameFactor = estimate.lowFrameRate ? 1.5 : 1;
   estimate.calibratedModel = !!model;
-  const err = (model ? model.errorMph : v * 0.2) * (estimate.lowFrameRate ? 1.5 : 1);
-  estimate.clubSpeed = { value: v, lo: v - err, hi: v + err };
+  let v: number;
+  let err: number;
+  if (model) {
+    v = model.k * hand * factor;
+    err = model.errorMph * frameFactor;
+  } else {
+    // 還沒校正：一般比例粗估誤差很大（約 ±20%），再用你自己的桿速資料拉回合理範圍
+    const raw = GENERIC_K[angle] * hand * factor;
+    let value = raw;
+    let sd = raw * 0.12 * frameFactor;
+    const speeds = personalClubSpeeds(club, simSessions, videoShots, shot.id);
+    if (speeds.length >= 3) {
+      const m = median(speeds);
+      const spread = Math.max(3, (percentile(speeds, 0.8) - percentile(speeds, 0.2)) / 1.7);
+      ({ value, sd } = blend(raw, sd, m, spread));
+      estimate.prior = { source: "sim", value: m, n: speeds.length };
+    } else {
+      const carry = PROFILE_CARRY.find(([re]) => re.test(profileDriverCarry ?? ""))?.[1];
+      if (carry) {
+        // 自估距離只是大概：一號木桿速 ≈ 距離 ÷ 2.3，其他桿依長度換算
+        const m = (carry / 2.3) * factor;
+        ({ value, sd } = blend(raw, sd, m, m * 0.1));
+        estimate.prior = { source: "profile", value: m };
+      }
+    }
+    v = value;
+    err = Math.max(3, sd * 1.5);
+  }
+  // 合理上限：影片手速偶爾因偵測跳動而偏高
+  const cap = MAX_DRIVER_MPH * factor;
+  if (v > cap) {
+    v = cap;
+    estimate.capped = true;
+  }
+  estimate.clubSpeed = { value: v, lo: v - err, hi: Math.min(v + err, cap + 5 * factor) };
 
   const mine = personalRatios(shot.setup.club, simSessions, videoShots, shot.id);
   const g = generic(shot.setup.club);

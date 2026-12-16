@@ -6,12 +6,14 @@ import { requestCoachFeedback, type Keyframe } from "../coach/client";
 import { getVideo, settings } from "../storage/db";
 import {
   ANALYZER_VERSION,
+  hasCurrentTempo,
   cameraAngleLabel,
   handednessLabel,
   hasSwing,
   playbackSpeedLabel,
   playbackTimeScale,
   sourceLabel,
+  type CameraAngle,
   type CoachFeedback,
   type PlaybackSpeed,
   type ShotRecord,
@@ -24,7 +26,8 @@ import { ShotEditor } from "./SimSession";
 import { simLinkLines } from "../speed/simLink";
 import { ruleCoach } from "../coach/rules";
 import { buildSharePrompt, jpegFile } from "../coach/share";
-import { shiftText } from "../analysis/units";
+import { shiftText, toCm } from "../analysis/units";
+import { clubKind, clubKindLabel, clubMismatch } from "../analysis/clubGuess";
 import { effectiveTempo, MIN_PAIRS, tempoCorrection, tempoSourceLine, validDeviceTempo, withEffectiveTempo, type EffectiveTempo } from "../analysis/tempo";
 import { estimateSpeed, linkableSessions, TORSO_METERS, type SpeedEstimate } from "../speed/estimate";
 import type { DeviceTempo, SimLink } from "../types";
@@ -261,10 +264,23 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
       )}
 
       {metrics && (metrics.analyzerVersion ?? 1) < ANALYZER_VERSION && progress === undefined && (
-        <p class="issue">分析方法已更新（上桿／下桿時間判斷更準、加入桿速估計），請按上方「重新分析」。</p>
+        <p class={hasCurrentTempo(metrics) ? "notice small" : "issue"}>
+          {hasCurrentTempo(metrics)
+            ? "分析方法已更新：重新分析後會記錄準備站姿，用來猜你拿的是木桿還是鐵桿。按上方「重新分析」即可。"
+            : "分析方法已更新（上桿／下桿時間判斷更準、加入桿速估計），請按上方「重新分析」。"}
+        </p>
       )}
 
-      {metrics && <MetricsCard metrics={metrics} tempo={tempo} onSeek={seek} />}
+      {metrics && <MetricsCard metrics={metrics} tempo={tempo} cameraAngle={shot.setup.cameraAngle} onSeek={seek} />}
+
+      {metrics && (
+        <ClubCheck
+          shot={shot}
+          videoShots={videoShots}
+          onClub={(club) => void actions.update({ ...shot, setup: { ...shot.setup, club }, clubChecked: true })}
+          onConfirm={() => void actions.update({ ...shot, clubChecked: true })}
+        />
+      )}
 
       {metrics && hasSwing(metrics) && (
         <DeviceTempoCard shot={shot} videoShots={videoShots} onSave={(deviceTempo) => void actions.update({ ...shot, deviceTempo })} />
@@ -273,9 +289,10 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
       {metrics && hasSwing(metrics) && (
         <SpeedCard
           shot={shot}
-          estimate={estimateSpeed(shot, videoShots, simSessions)}
+          estimate={estimateSpeed(shot, videoShots, simSessions, settings.profile?.driverCarry)}
           simSessions={simSessions}
           onLink={(simLink) => void actions.update({ ...shot, simLink })}
+          onClub={(club) => void actions.update({ ...shot, setup: { ...shot.setup, club } })}
         />
       )}
 
@@ -317,7 +334,12 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
   );
 }
 
-function MetricsCard({ metrics, tempo, onSeek }: { metrics: SwingMetrics; tempo?: EffectiveTempo; onSeek: (t: number) => void }) {
+function MetricsCard({ metrics, tempo, cameraAngle, onSeek }: {
+  metrics: SwingMetrics;
+  tempo?: EffectiveTempo;
+  cameraAngle: CameraAngle;
+  onSeek: (t: number) => void;
+}) {
   const phases: [string, number | undefined][] = [
     ["準備", metrics.phases.address],
     ["上桿頂點", metrics.phases.top],
@@ -352,6 +374,18 @@ function MetricsCard({ metrics, tempo, onSeek }: { metrics: SwingMetrics; tempo?
         <dd>{fmt(metrics.torsoTiltAddress, (a) => (metrics.torsoTiltImpact === undefined ? `${a.toFixed(0)}°` : `${a.toFixed(0)}° → ${metrics.torsoTiltImpact.toFixed(0)}°`))}</dd>
         <dt>頭部位移（準備→擊球）</dt>
         <dd>{fmt(metrics.headShiftX, (x) => `約 ${shiftText(x, metrics.headShiftY)}`)}</dd>
+        {cameraAngle === "faceOn" && metrics.addressStance !== undefined && (
+          <>
+            <dt>準備站寬</dt>
+            <dd>約肩寬的 {metrics.addressStance.toFixed(1)} 倍</dd>
+          </>
+        )}
+        {cameraAngle === "downTheLine" && metrics.addressReach !== undefined && (
+          <>
+            <dt>準備時雙手離骨盆</dt>
+            <dd>約 {toCm(metrics.addressReach)} 公分</dd>
+          </>
+        )}
         <dt>有效偵測畫格</dt><dd>{Math.round(metrics.validFrameRatio * 100)}%</dd>
       </dl>
       {metrics.issues.map((issue) => (
@@ -374,7 +408,7 @@ function DeviceTempoCard({ shot, videoShots, onSave }: {
   const [down, setDown] = useState(saved ? String(saved.downswing) : "");
   const correction = tempoCorrection(videoShots);
   const pairs = videoShots.filter(
-    (s) => validDeviceTempo(s.deviceTempo) && s.metrics?.backswingSeconds !== undefined && (s.metrics.analyzerVersion ?? 1) === ANALYZER_VERSION,
+    (s) => validDeviceTempo(s.deviceTempo) && s.metrics?.backswingSeconds !== undefined && hasCurrentTempo(s.metrics),
   ).length;
   const num = (v: string) => {
     const n = Number(v.replace(",", "."));
@@ -430,11 +464,42 @@ function DeviceTempoCard({ shot, videoShots, onSave }: {
   );
 }
 
-function SpeedCard({ shot, estimate, simSessions, onLink }: {
+/** 站姿看起來和記錄的球桿不一樣時提醒（木桿／鐵桿），可以一鍵改或確認沒記錯 */
+function ClubCheck({ shot, videoShots, onClub, onConfirm }: {
+  shot: ShotRecord;
+  videoShots: ShotRecord[];
+  onClub: (club: string) => void;
+  onConfirm: () => void;
+}) {
+  const guess = clubMismatch(shot, videoShots);
+  if (!guess) return null;
+  const fromBag = settings.bag.map((b) => b.club).filter((c) => clubKind(c) === guess.kind);
+  const choices = (fromBag.length > 0 ? fromBag : guess.kind === "wood" ? ["1 號木", "3 號木"] : ["7 號鐵", "P 桿"]).slice(0, 5);
+  return (
+    <section class="card club-check" role="status">
+      <h2>球桿記對了嗎？</h2>
+      <p class="small">
+        準備站姿看起來比較像<strong>{clubKindLabel[guess.kind]}</strong>，這支影片記的是 {shot.setup.club}。{guess.reason}
+      </p>
+      <p class="muted tiny">
+        {guess.basis === "personal" ? "依你自己的影片比較。" : "依一般球友的站姿粗估，只在差很多時提醒。"}球桿記錯會讓桿速、距離估計和教練建議都不準。
+      </p>
+      <div class="row wrap">
+        {choices.map((c) => (
+          <button key={c} type="button" class="button small-button" onClick={() => onClub(c)}>改成 {c}</button>
+        ))}
+        <button type="button" class="button small-button" onClick={onConfirm}>沒記錯，是 {shot.setup.club}</button>
+      </div>
+    </section>
+  );
+}
+
+function SpeedCard({ shot, estimate, simSessions, onLink, onClub }: {
   shot: ShotRecord;
   estimate: SpeedEstimate | undefined;
   simSessions: SimSession[];
   onLink: (link: SimLink | undefined) => void;
+  onClub: (club: string) => void;
 }) {
   const r0 = (v: number) => Math.round(v);
   const angle = cameraAngleLabel[shot.setup.cameraAngle];
@@ -472,7 +537,12 @@ function SpeedCard({ shot, estimate, simSessions, onLink }: {
             <p class="muted tiny">
               {estimate.calibratedModel
                 ? `依你 ${estimate.calibrated} 球${angle}機位的影片＋模擬器配對校正`
-                : "還沒校正，先用一般球友的手速與桿速比例粗估，誤差約 ±20%"}
+                : estimate.prior?.source === "sim"
+                  ? `還沒校正：影片粗估再參考你這支桿 ${estimate.prior.n} 球模擬器桿速（中位數 ${r0(estimate.prior.value)} mph）`
+                  : estimate.prior?.source === "profile"
+                    ? `還沒校正：影片粗估再參考你在「我的檔案」自估的一號木距離（約 ${r0(estimate.prior.value)} mph）`
+                    : "還沒校正，先用一般球友的手速與桿速比例粗估，誤差約 ±20%；有這支桿的模擬器紀錄，或在「我的檔案」填自估一號木距離，會準很多"}
+              {estimate.capped ? "；影片算出的速度高得不合理（可能是偵測跳動），已壓回合理上限" : ""}
               ；距離換算用
               {estimate.basis?.personal ? `你這支桿 ${estimate.basis.n} 球模擬器數據` : "一般業餘球友的平均（這支桿的模擬器數據不到 3 球）"}。
               球速、距離還會受擊球點與發射條件影響，請當參考範圍。
@@ -495,16 +565,19 @@ function SpeedCard({ shot, estimate, simSessions, onLink }: {
           )}
         </>
       )}
-      <SimLinkEditor shot={shot} simSessions={simSessions} onLink={onLink} />
+      <SimLinkEditor shot={shot} simSessions={simSessions} onLink={onLink} onClub={onClub} />
     </section>
   );
 }
 
-function SimLinkEditor({ shot, simSessions, onLink }: {
+function SimLinkEditor({ shot, simSessions, onLink, onClub }: {
   shot: ShotRecord;
   simSessions: SimSession[];
   onLink: (link: SimLink | undefined) => void;
+  onClub: (club: string) => void;
 }) {
+  /** 照片上認出的球桿和這支影片記的不一樣時，提示要不要改 */
+  const [clubHint, setClubHint] = useState<string>();
   const [mode, setMode] = useState<"closed" | "pick" | "manual">("closed");
   const [draft, setDraft] = useState<Omit<SimShot, "id">>();
   const [photoState, setPhotoState] = useState<string>();
@@ -534,8 +607,9 @@ function SimLinkEditor({ shot, simSessions, onLink }: {
         }
       } else {
         const { readSimPhotoLocally } = await import("../sim/ocr");
-        const { shot: read, found } = await readSimPhotoLocally(file);
+        const { shot: read, found, club } = await readSimPhotoLocally(file);
         if (found >= 2) values = read;
+        setClubHint(club && club !== shot.setup.club ? club : undefined);
       }
       if (!values) {
         setPhotoState("照片中認不出模擬器數字。請正對螢幕、拍清楚一點，或改用手動輸入。");
@@ -582,7 +656,21 @@ function SimLinkEditor({ shot, simSessions, onLink }: {
       <input ref={photoInput} type="file" accept="image/*" hidden onChange={readPhoto} />
     </>
   );
-  const photoNote = photoState && <p class="notice small" role="status">{photoState}</p>;
+  const clubNote = clubHint && clubHint !== shot.setup.club && (
+    <div class="notice small" role="status">
+      模擬器畫面顯示的球桿是 {clubHint}，這支影片記的是 {shot.setup.club}。
+      <div class="row">
+        <button type="button" class="button small-button" onClick={() => { onClub(clubHint); setClubHint(undefined); }}>改成 {clubHint}</button>
+        <button type="button" class="button small-button" onClick={() => setClubHint(undefined)}>不用</button>
+      </div>
+    </div>
+  );
+  const photoNote = (
+    <>
+      {photoState && <p class="notice small" role="status">{photoState}</p>}
+      {clubNote}
+    </>
+  );
 
   if (mode === "closed") {
     return link ? (

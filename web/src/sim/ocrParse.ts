@@ -1,4 +1,5 @@
 import { SIM_FIELDS, type SimField, type SimShot } from "./types";
+import { CLUBS as CLUB_NAMES } from "../types";
 
 /**
  * 從模擬器畫面的文字辨識結果（每個字的位置）找出數據。
@@ -243,6 +244,47 @@ export interface OcrParseResult {
   shot: Omit<SimShot, "id">;
   /** 找到的欄位數 */
   found: number;
+  /** 畫面上顯示的球桿（換成 App 的名稱，例如「1 號木」）；認不出來就沒有 */
+  club?: string;
+}
+
+/**
+ * 從畫面文字找球桿：Driver、3 Wood、3W、4 Hybrid、7 Iron、7i、PW…
+ * 只回傳 App 選單裡有的球桿。
+ */
+export function findClub(texts: string[]): string | undefined {
+  const t = texts.map((s) => s.toLowerCase().replace(/[^a-z0-9]/g, "")).filter(Boolean);
+  const wedges: Record<string, string> = { pw: "P 桿", gw: "A 桿", aw: "A 桿", uw: "A 桿", sw: "S 桿", lw: "L 桿" };
+  const pick = (n: number, kind: string): string | undefined => {
+    const name = kind === "wood" ? `${n} 號木` : kind === "hybrid" ? `${n} 號小雞腿` : `${n} 號鐵`;
+    return CLUB_NAMES.includes(name) ? name : undefined;
+  };
+  const kindOf = (w: string) =>
+    /^(wood|fw|fairway)$/.test(w) ? "wood" : /^(hybrid|hyb|ut|utility|rescue)$/.test(w) ? "hybrid" : /^(iron|irn)$/.test(w) ? "iron" : undefined;
+  for (let i = 0; i < t.length; i++) {
+    const w = t[i];
+    if (w === "driver" || w === "1w" || w === "dr") return "1 號木";
+    if (wedges[w]) return wedges[w];
+    if (w === "pitching" || w === "gap" || w === "sand" || w === "lob") {
+      if (t[i + 1] === "wedge") return { pitching: "P 桿", gap: "A 桿", sand: "S 桿", lob: "L 桿" }[w];
+    }
+    // 「7i」「3w」「4h」「7iron」
+    const glued = /^([1-9])(w|wood|h|hy|hybrid|ut|i|iron)$/.exec(w);
+    if (glued) {
+      const k = glued[2][0] === "w" ? "wood" : glued[2][0] === "i" ? "iron" : "hybrid";
+      const c = Number(glued[1]) === 1 && k === "wood" ? "1 號木" : pick(Number(glued[1]), k);
+      if (c) return c;
+    }
+    // 「7 Iron」「3 Wood」「4 Hybrid」
+    if (/^[1-9]$/.test(w) && t[i + 1]) {
+      const k = kindOf(t[i + 1]);
+      if (k) {
+        const c = Number(w) === 1 && k === "wood" ? "1 號木" : pick(Number(w), k);
+        if (c) return c;
+      }
+    }
+  }
+  return undefined;
 }
 
 /** 辨識引擎有時把「136.1」拆成「136.」「1」：同一行、靠很近的數字片段合併 */
@@ -321,9 +363,10 @@ export function parseSimWords(words: OcrWord[]): OcrParseResult {
     usedNums.add(p.num);
   }
   const found = Object.keys(shot).length;
+  const club = findClub(lines.flat().map((w) => w.text));
   const shotType = findShotType(lines);
   if (shotType) shot.shotType = shotType;
-  return { shot, found };
+  return club ? { shot, found, club } : { shot, found };
 }
 
 /** 球路文字（Pull Fade、Straight Draw…）；只認常見球路字，避免抓到其他文字 */

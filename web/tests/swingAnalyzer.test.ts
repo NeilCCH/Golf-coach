@@ -6,7 +6,7 @@ import { buildContext } from "../src/coach/prompt";
 import { defaultSetup, hasSwing, type JointName, type JointPoint, type PoseFrame, type PoseSequence } from "../src/types";
 
 /** 合成揮桿：準備 → 0.5s 起桿 → 1.4s 頂點 → 1.7s 擊球 → 2.3s 收桿 */
-function syntheticSwing({ fps = 60, tiltDeg = 35, dropWristEvery = 0, stretch = 1 } = {}): PoseSequence {
+function syntheticSwing({ fps = 60, tiltDeg = 35, dropWristEvery = 0, stretch = 1, stance = 0 } = {}): PoseSequence {
   const frames: PoseFrame[] = [];
   const tilt = (tiltDeg * Math.PI) / 180;
   for (let i = 0; i / fps <= 2.8; i++) {
@@ -16,6 +16,13 @@ function syntheticSwing({ fps = 60, tiltDeg = 35, dropWristEvery = 0, stretch = 
     const root: JointPoint = { x: 0.5, y: 0.45, confidence: 0.9 };
     const neck: JointPoint = { x: 0.5 + 0.2 * Math.sin(tilt), y: 0.45 + 0.2 * Math.cos(tilt), confidence: 0.9 };
     const joints: Partial<Record<JointName, JointPoint>> = { root, neck, nose: { x: neck.x + 0.02, y: neck.y + 0.03, confidence: 0.9 } };
+    if (stance > 0) {
+      // 肩寬 0.1；腳踝寬 = stance × 肩寬
+      joints.leftShoulder = { x: neck.x - 0.05, y: neck.y, confidence: 0.9 };
+      joints.rightShoulder = { x: neck.x + 0.05, y: neck.y, confidence: 0.9 };
+      joints.leftAnkle = { x: 0.5 - stance * 0.05, y: 0.05, confidence: 0.9 };
+      joints.rightAnkle = { x: 0.5 + stance * 0.05, y: 0.05, confidence: 0.9 };
+    }
     if (dropWristEvery === 0 || i % dropWristEvery !== 0) {
       joints.leftWrist = { x: 0.52, y: handY, confidence: 0.8 };
       joints.rightWrist = { x: 0.54, y: handY, confidence: 0.8 };
@@ -45,6 +52,13 @@ describe("analyzeSwing", () => {
     expect(slowed.downswingSeconds!).toBeCloseTo(real.downswingSeconds!, 2);
     expect(slowed.tempoRatio!).toBeCloseTo(real.tempoRatio!, 1);
     expect(slowed.phases.top!).toBeCloseTo(real.phases.top! * 8, 1);
+  });
+
+  it("records the address stance and hand reach", () => {
+    const m = analyzeSwing(syntheticSwing({ tiltDeg: 0, stance: 1.3 }));
+    expect(m.addressStance!).toBeCloseTo(1.3, 2);
+    // 雙手平均 x 0.53，骨盆 0.5，軀幹長 0.2
+    expect(m.addressReach!).toBeCloseTo(0.15, 2);
   });
 
   it("measures torso tilt", () => {
