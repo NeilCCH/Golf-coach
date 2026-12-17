@@ -87,7 +87,7 @@ final class SimAnalysisTests: XCTestCase {
         let bg = PlayerBackground(profile: ["自認常見失誤：右曲"], insights: ["1 號木：2 球"])
         let context = SimCoach.context(session, a, background: bg)
         XCTAssertTrue(context.contains("【球友自述】\n自認常見失誤：右曲"))
-        XCTAssertTrue(context.contains("球路判定：Pull Fade"))
+        XCTAssertTrue(context.contains("球路判定（逐球分類）：Pull Fade"))
         XCTAssertTrue(JSONSerialization.isValidJSONObject(SimCoach.readSchema))
         XCTAssertTrue(JSONSerialization.isValidJSONObject(SimCoach.coachSchema))
     }
