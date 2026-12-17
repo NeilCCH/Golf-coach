@@ -30,18 +30,29 @@ struct ClubRecordsView: View {
                 .listRowBackground(Color.clear)
             }
 
-            Section {
-                if tab == .video {
-                    if videos.isEmpty {
-                        Text("這支桿還沒有揮桿影片。").foregroundStyle(.secondary)
+            if tab == .video {
+                if videos.isEmpty {
+                    Section { Text("這支桿還沒有揮桿影片。").foregroundStyle(.secondary) }
+                }
+                // 依日期分組，每天都可以開五球練習
+                ForEach(FiveBall.groups(videos), id: \.day) { group in
+                    let list: [ShotRecord] = group.shots.reversed()
+                    Section {
+                        NavigationLink(value: PracticeRoute(day: group.day, club: club)) {
+                            Label("五球練習", systemImage: "square.stack.3d.up").font(.subheadline.weight(.semibold))
+                        }
+                        ForEach(list) { shot in
+                            NavigationLink(value: shot.id) { ShotRow(shot: shot) }
+                        }
+                        .onDelete { indexSet in
+                            indexSet.map { list[$0] }.forEach(store.delete)
+                        }
+                    } header: {
+                        Text("\(DailyReport.label(group.day))・\(group.shots.count) 支")
                     }
-                    ForEach(videos) { shot in
-                        NavigationLink(value: shot.id) { ShotRow(shot: shot) }
-                    }
-                    .onDelete { indexSet in
-                        indexSet.map { videos[$0] }.forEach(store.delete)
-                    }
-                } else {
+                }
+            } else {
+                Section {
                     if sessions.isEmpty {
                         Text("這支桿還沒有模擬器紀錄。").foregroundStyle(.secondary)
                     }

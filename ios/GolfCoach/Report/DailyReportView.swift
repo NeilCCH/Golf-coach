@@ -30,7 +30,7 @@ struct DailyReportView: View {
                             SummaryCard(lines: report.summary)
                             if let f = report.focus { FocusCard(focus: f, clubName: ClubNames.display(f.club)) }
                             ForEach(report.clubs) { c in
-                                ReportClubCard(club: c)
+                                ReportClubCard(club: c, day: selected)
                             }
                             if !report.menu.isEmpty { MenuCard(steps: report.menu) }
                             actions(report)
@@ -201,6 +201,7 @@ private struct FocusCard: View {
 /// 一支桿的卡片（手機版面）
 private struct ReportClubCard: View {
     let club: DailyReport.ClubDay
+    let day: Date
 
     var body: some View {
         let c = club
@@ -241,6 +242,13 @@ private struct ReportClubCard: View {
             CompareRow(club: c)
             CoachList(items: c.coach)
             EquipmentList(notes: c.equipment)
+            if let v = c.video, v.count >= 2 {
+                Divider()
+                NavigationLink(value: PracticeRoute(day: day, club: c.club)) {
+                    Label("挑五球細看", systemImage: "square.stack.3d.up")
+                        .font(.subheadline.weight(.bold))
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)

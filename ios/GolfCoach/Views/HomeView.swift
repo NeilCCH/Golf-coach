@@ -143,6 +143,9 @@ struct HomeView: View {
             .navigationDestination(for: SimRoute.self) { route in
                 SimSessionView(sessionID: route.id)
             }
+            .navigationDestination(for: PracticeRoute.self) { route in
+                PracticeView(day: route.day, club: route.club)
+            }
             .overlay {
                 if importing {
                     ProgressView("匯入影片中…")
@@ -269,6 +272,12 @@ struct ClubTile: View {
 
 struct SimRoute: Hashable {
     let id: UUID
+}
+
+/// 五球練習：某一天、某一支桿
+struct PracticeRoute: Hashable {
+    let day: Date
+    let club: String
 }
 
 struct SimSessionRow: View {
