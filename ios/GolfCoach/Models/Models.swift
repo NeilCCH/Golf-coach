@@ -89,6 +89,15 @@ struct SimLink: Codable, Equatable {
         self.init(sessionID: sessionID, simShotID: shot.id, values: shot.values, shotType: shot.shotType)
     }
 
+    /// 重新拍照讀取時的草稿：只用這次讀到的數字，沒讀到的欄位留空，不沿用舊的對應資料。
+    /// 儲存時用 SimLink(values:shotType:) 建立，舊的 sessionID／simShotID 也一起清掉；取消或讀取失敗不會動到原本的對應。
+    static func photoDraft(_ read: SimShot) -> SimShot {
+        var s = SimShot()
+        for (k, v) in read.values where v.isFinite { s[k] = v }
+        s.shotType = read.shotType
+        return s
+    }
+
     /// 轉成 SimShot，方便編輯與計算衍生欄位
     var asShot: SimShot {
         var s = SimShot()

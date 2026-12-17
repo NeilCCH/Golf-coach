@@ -1,4 +1,5 @@
 import { Fragment } from "preact";
+import { photoDraft } from "../sim/photoDraft";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { extractKeyframes } from "../analysis/poseExtractor";
 import { analyzeShotVideo } from "../analysis/analyzeShot";
@@ -600,14 +601,11 @@ function SimLinkEditor({ shot, simSessions, onLink, onClub }: {
     setPhotoState(settings.apiKey ? "AI 讀取中…" : "本機辨識中…（第一次要下載辨識資料，請稍候）");
     setPhotoBusy(true);
     try {
-      let values: Omit<SimShot, "id"> | undefined;
+      let values: Partial<SimShot> | undefined;
       if (settings.apiKey) {
         const { imageFileToJpegBase64, readSimulatorPhotos } = await import("../sim/coach");
         const { shots } = await readSimulatorPhotos(settings.apiKey, [await imageFileToJpegBase64(file)]);
-        if (shots[0]) {
-          const { id: _id, ...rest } = shots[0];
-          values = rest;
-        }
+        if (shots[0]) values = shots[0];
       } else {
         const { readSimPhotoLocally } = await import("../sim/ocr");
         const { shot: read, found, club } = await readSimPhotoLocally(file);
@@ -618,8 +616,8 @@ function SimLinkEditor({ shot, simSessions, onLink, onClub }: {
         setPhotoState("照片中認不出模擬器數字。請正對螢幕、拍清楚一點，或改用手動輸入。");
         return;
       }
-      const { sessionId: _s, simShotId: _i, ...old } = link ?? {};
-      setDraft({ ...old, ...values });
+      // 只用這次讀到的數字，沒讀到的欄位留空；舊的場次連結在儲存時一起清掉
+      setDraft(photoDraft(values));
       setPhotoState(undefined);
       setMode("manual");
     } catch {

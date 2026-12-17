@@ -56,12 +56,9 @@ struct SpeedCard: View {
             photoMessage = "照片中認不出模擬器數字。請正對螢幕、拍清楚一點，或改用手動輸入。"
             return
         }
-        // 照片讀到的數字蓋過舊值，沒讀到的欄位保留原本填的
-        var merged = shot.simLink?.asShot ?? SimShot()
-        for (k, v) in read.values { merged[k] = v }
-        if let t = read.shotType { merged.shotType = t }
+        // 只用這次讀到的數字，沒讀到的欄位留空；舊的場次連結在儲存時一起清掉
         photoMessage = "已從照片讀出數字，請對照螢幕檢查，尤其是左右方向；沒讀到的欄位可以補上。"
-        draft = merged
+        draft = SimLink.photoDraft(read)
         manual = true
     }
 
