@@ -11,6 +11,11 @@ final class ShotStore: ObservableObject {
     @Published var analyzing: Set<UUID> = []
     @Published var analysisProgress: [UUID: Double] = [:]
     @Published var coaching: Set<UUID> = []
+    /// 存檔失敗時給畫面顯示的訊息；記憶體中的資料不會改動
+    @Published var saveError: String?
+
+    /// 寫入紀錄檔；測試時可換成會失敗的版本做故障注入
+    var writeIndex: (Data, URL) throws -> Void = { data, url in try data.write(to: url, options: .atomic) }
 
     private let fileManager = FileManager.default
     private let documents: URL
@@ -18,8 +23,9 @@ final class ShotStore: ObservableObject {
     private let shotsFile: URL
     private static let setupKey = "lastShotSetup"
 
-    init() {
-        documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    /// - Parameter directory: 存放資料的資料夾；沒給就用 App 的 Documents（測試時給暫存資料夾）
+    init(directory: URL? = nil) {
+        documents = directory ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
         videosDirectory = documents.appendingPathComponent("Videos", isDirectory: true)
         shotsFile = documents.appendingPathComponent("shots.json")
         try? fileManager.createDirectory(at: videosDirectory, withIntermediateDirectories: true)
@@ -49,21 +55,49 @@ final class ShotStore: ObservableObject {
         let destination = videosDirectory.appendingPathComponent(fileName)
         try fileManager.moveItem(at: tempVideo, to: destination)
         let record = ShotRecord(videoFileName: fileName, source: source, setup: setup, recordedFrameRate: frameRate)
-        shots.insert(record, at: 0)
-        save()
+        var next = shots
+        next.insert(record, at: 0)
+        do {
+            try persist(next)
+        } catch {
+            // 紀錄檔寫不進去：把影片搬回原處，不留下沒有紀錄的影片
+            try? fileManager.moveItem(at: destination, to: tempVideo)
+            throw error
+        }
+        shots = next
         return record
     }
 
-    func update(_ shot: ShotRecord) {
+    /// 更新一筆紀錄；寫檔成功才改記憶體，失敗時丟出錯誤
+    func tryUpdate(_ shot: ShotRecord) throws {
         guard let index = shots.firstIndex(where: { $0.id == shot.id }) else { return }
-        shots[index] = shot
-        save()
+        var next = shots
+        next[index] = shot
+        try persist(next)
+        shots = next
+    }
+
+    /// 畫面用：失敗時不改資料，改由 saveError 提示
+    func update(_ shot: ShotRecord) {
+        do { try tryUpdate(shot) } catch { saveError = Self.message(error) }
+    }
+
+    /// 先更新紀錄檔，成功後才刪影片；紀錄檔寫不進去時紀錄和影片都保留
+    func tryDelete(_ shot: ShotRecord) throws {
+        var next = shots
+        next.removeAll { $0.id == shot.id }
+        try persist(next)
+        shots = next
+        // 紀錄已經移除；影片刪不掉只會多佔空間，不影響資料一致
+        try? fileManager.removeItem(at: videoURL(for: shot))
     }
 
     func delete(_ shot: ShotRecord) {
-        try? fileManager.removeItem(at: videoURL(for: shot))
-        shots.removeAll { $0.id == shot.id }
-        save()
+        do { try tryDelete(shot) } catch { saveError = Self.message(error) }
+    }
+
+    static func message(_ error: Error) -> String {
+        "儲存失敗，手機空間可能不足，這次的變更沒有存起來。（\(error.localizedDescription)）"
     }
 
     // MARK: 分析
@@ -92,7 +126,7 @@ final class ShotStore: ObservableObject {
             updated.coach = nil
             updated.coachedAt = nil
         }
-        update(updated)
+        try tryUpdate(updated)
     }
 
     /// - Parameter metricsOverride: 給教練的數據（例如節奏換成自填設備數據）；沒給就用分析結果
@@ -122,7 +156,7 @@ final class ShotStore: ObservableObject {
         guard var updated = self.shot(id: shotID) else { return }
         updated.coach = feedback
         updated.coachedAt = Date()
-        update(updated)
+        try tryUpdate(updated)
     }
 
     // MARK: 存檔
@@ -133,9 +167,10 @@ final class ShotStore: ObservableObject {
         shots = decoded
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(shots) else { return }
-        try? data.write(to: shotsFile, options: .atomic)
+    /// 把整份紀錄寫進紀錄檔；編碼或寫入失敗都會丟出錯誤
+    private func persist(_ list: [ShotRecord]) throws {
+        let data = try JSONEncoder().encode(list)
+        try writeIndex(data, shotsFile)
     }
 
     private func saveSetup() {

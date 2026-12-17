@@ -2,7 +2,7 @@ import { DailyReport } from "./DailyReport";
 import { ClubRecords } from "./ClubRecords";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
-  deleteShot, deleteSimSession, listShots, listSimSessions, requestPersistentStorage, saveShot, saveSimSession, saveVideo, settings,
+  deleteShot, deleteSimSession, listShots, listSimSessions, requestPersistentStorage, saveShot, saveSimSession, settings, addShotWithVideo,
 } from "../storage/db";
 import type { SimSession as SimSessionData } from "../sim/types";
 import { SimSession } from "./SimSession";
@@ -91,8 +91,8 @@ export function App() {
         recordedFrameRate: frameRate,
       };
       try {
-        await saveVideo(shot.id, blob);
-        await saveShot(shot);
+        // 紀錄和影片同一個交易寫入：失敗時兩邊都不留
+        await addShotWithVideo(shot, blob);
       } catch {
         setError("儲存影片失敗，手機空間可能不足。");
         return;

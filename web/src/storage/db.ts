@@ -41,8 +41,26 @@ export async function saveShot(shot: ShotRecord): Promise<void> {
   await (await dbPromise).put("shots", shot);
 }
 
-export async function saveVideo(id: string, blob: Blob): Promise<void> {
-  await (await dbPromise).put("videos", blob, id);
+/**
+ * 新增一支影片：紀錄和影片檔放在同一個交易裡，任何一邊寫入失敗（例如空間不足）
+ * 整筆都不會留下，不會出現有紀錄沒影片、或有影片沒紀錄的情況。
+ */
+export async function addShotWithVideo(shot: ShotRecord, blob: Blob): Promise<void> {
+  const db = await dbPromise;
+  const tx = db.transaction(["shots", "videos"], "readwrite");
+  // 交易中止時每個寫入請求都會失敗；先接住，只由 tx.done 回報結果，避免沒處理到的錯誤
+  const pending: Promise<unknown>[] = [];
+  try {
+    pending.push(tx.objectStore("videos").put(blob, shot.id).catch(() => undefined));
+    pending.push(tx.objectStore("shots").put(shot).catch(() => undefined));
+  } catch (e) {
+    // 寫入在送出時就失敗（例如資料無法儲存）：中止交易，前面已送出的那筆也不會留下
+    try { tx.abort(); } catch { /* 已經中止 */ }
+    await Promise.all([...pending, tx.done.catch(() => undefined)]);
+    throw e;
+  }
+  await Promise.all(pending);
+  await tx.done;
 }
 
 export async function getVideo(id: string): Promise<Blob | undefined> {

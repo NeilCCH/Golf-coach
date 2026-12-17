@@ -10,11 +10,28 @@ struct GolfCoachApp: App {
     var body: some Scene {
         WindowGroup {
             HomeView()
+                .modifier(SaveErrorAlert(store: store))
                 .environmentObject(store)
                 .environmentObject(bag)
                 .environmentObject(profile)
                 .environmentObject(sims)
                 .tint(Theme.brand)
+        }
+    }
+}
+
+/// 紀錄存檔失敗時提示使用者；資料維持在失敗前的樣子
+private struct SaveErrorAlert: ViewModifier {
+    @ObservedObject var store: ShotStore
+
+    func body(content: Content) -> some View {
+        content.alert(
+            "沒有存起來",
+            isPresented: Binding(get: { store.saveError != nil }, set: { if !$0 { store.saveError = nil } })
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(store.saveError ?? "")
         }
     }
 }
