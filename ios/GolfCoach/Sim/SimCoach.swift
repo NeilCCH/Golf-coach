@@ -177,7 +177,8 @@ enum SimCoach {
             let status = SimRanges.statusLabel(f, SimRanges.status(value, range))
             lines.append("\(f.label)：\(f.format(value))" + (range.map { "（理想 \($0.text)\(status.isEmpty ? "" : "，\(status)")）" } ?? ""))
         }
-        if let flight = analysis.ballFlight { lines.append("球路判定：\(flight)") }
+        if let flight = analysis.ballFlight { lines.append("球路判定（逐球分類）：\(flight)") }
+        if analysis.flight.total > 0 { lines.append("球路分布：\(analysis.flight.note)") }
         lines += ["", "【App 規則判斷】"]
         if analysis.diagnoses.isEmpty { lines.append("沒有明顯問題") }
         for d in analysis.diagnoses { lines.append("- \(d.title)：\(d.evidence.joined(separator: "；"))") }

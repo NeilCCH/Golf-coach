@@ -153,6 +153,9 @@ struct SimSessionView: View {
                     if let flight = analysis.ballFlight {
                         LabeledContent("球路判定", value: flight)
                     }
+                    if analysis.flight.total > 0 {
+                        Text(analysis.flight.note).font(.caption).foregroundStyle(.secondary)
+                    }
                     ForEach(SimField.allCases.filter { analysis.averages[$0] != nil }) { f in
                         let avg = analysis.averages[f]
                         let range = SimRanges.ideal(f, club: session.club, clubSpeed: cs)

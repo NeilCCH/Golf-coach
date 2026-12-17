@@ -156,3 +156,78 @@ describe("equipment advice follows what the club can adjust", () => {
     expect(b.equipment.some((e) => e.kind === "try" && e.text.includes("配重移往跟部") && e.text.includes("Upright"))).toBe(true);
   });
 });
+
+describe("ball flight is judged shot by shot", () => {
+  const session = (shots: SimSession["shots"], handedness: SimSession["handedness"] = "right"): SimSession => ({
+    id: "f", createdAt: 0, club: "1 號木", handedness, device: "", note: "", shots,
+  });
+  const directionIds = ["out-to-in", "open-face", "in-to-out", "closed-face"];
+
+  it("does not combine launch direction and spin axis from different shots", () => {
+    const a = analyzeSession(session([{ id: "1", launchH: -6 }, { id: "2", spinAxis: 8 }]));
+    expect(a.flight.classified).toBe(0);
+    expect(a.flight.total).toBe(2);
+    expect(a.flight.note).toContain("可判斷 0 球");
+    expect(a.ballFlight).toBeUndefined();
+    expect(a.diagnoses.map((d) => d.id).some((id) => directionIds.includes(id))).toBe(false);
+  });
+
+  it("keeps opposite shots apart instead of averaging them into a straight ball", () => {
+    const a = analyzeSession(session([{ id: "1", launchH: -6, spinAxis: 8 }, { id: "2", launchH: 6, spinAxis: -8 }]));
+    expect(a.flight.counts).toEqual([{ name: "Pull Fade", n: 1 }, { name: "Push Draw", n: 1 }]);
+    expect(a.ballFlight).toBe("Pull Fade／Push Draw 並列");
+    expect(a.flight.note).not.toContain("Straight");
+    expect(a.diagnoses.map((d) => d.id).some((id) => directionIds.includes(id))).toBe(false);
+    const c = a.diagnoses.find((d) => d.id === "consistency");
+    expect(c?.title).toBe("球路左右不一，擊球一致性不足");
+    expect(c?.evidence[0]).toContain("Pull Fade 1 球、Push Draw 1 球");
+  });
+
+  it("counts only shots with both fields, ignores excluded ones, and still averages each field on its own", () => {
+    const a = analyzeSession(session([
+      { id: "a", launchH: -5, spinAxis: 6 },
+      { id: "b", launchH: -4, spinAxis: 7 },
+      { id: "c", launchH: -3 },
+      { id: "d", launchH: 5, spinAxis: -6 },
+      { id: "e", launchH: -5, spinAxis: 6, excluded: true },
+    ]));
+    expect(a.flight.total).toBe(4);
+    expect(a.flight.classified).toBe(3);
+    expect(a.flight.note).toContain("1 球缺出球方向或旋轉軸");
+    expect(a.ballFlight).toBe("Pull Fade");
+    const d = a.diagnoses.find((x) => x.id === "out-to-in");
+    expect(d?.evidence[0]).toBe("可判斷球路的 3 球中有 2 球是這個球路");
+    expect(a.averages.launchH).toBeCloseTo(-1.75);
+  });
+
+  it("a single classifiable shot is classified, with its advice marked as a first look", () => {
+    const a = analyzeSession(session([{ id: "x", launchH: 5, spinAxis: 12 }]));
+    expect(a.ballFlight).toBe("Push Slice");
+    const d = a.diagnoses.find((x) => x.id === "open-face");
+    expect(d?.severity).toBe("medium");
+    expect(d?.evidence[0]).toContain("僅供參考");
+  });
+
+  it("gives mirror-image stance and swing directions to right- and left-handed golfers", () => {
+    const right = analyzeSession(session([{ id: "1", launchH: -6, spinAxis: 8 }, { id: "2", launchH: -5, spinAxis: 7 }]));
+    const left = analyzeSession(session([{ id: "1", launchH: 6, spinAxis: -8 }, { id: "2", launchH: 5, spinAxis: -7 }], "left"));
+    const r = right.diagnoses.find((d) => d.id === "out-to-in")!;
+    const l = left.diagnoses.find((d) => d.id === "out-to-in")!;
+    expect(right.ballFlight).toBe("Pull Fade");
+    expect(left.ballFlight).toBe("Pull Fade");
+    expect(r.title).toContain("起球偏左、往右曲");
+    expect(l.title).toContain("起球偏右、往左曲");
+    expect(r.advice[0]).toBe("站姿微關（後腳往後退半步），讓肩膀和腳尖線對齊目標右側");
+    expect(l.advice[0]).toBe("站姿微關（後腳往後退半步），讓肩膀和腳尖線對齊目標左側");
+    expect(r.advice[1]).toContain("一點鐘");
+    expect(l.advice[1]).toContain("十一點鐘");
+  });
+
+  it("the screen, the markdown report and the AI input share one flight result", () => {
+    const s = session([{ id: "1", launchH: -6, spinAxis: 8 }, { id: "2", launchH: 6, spinAxis: -8 }, { id: "3", launchH: 1 }]);
+    const a = analyzeSession(s);
+    expect(buildMarkdownReport(s, a)).toContain(`**球路分布**：${a.flight.note}`);
+    expect(buildSimContext(s, a)).toContain(`球路分布：${a.flight.note}`);
+    expect(buildSimContext(s, a)).toContain("球路判定（逐球分類）：Pull Fade／Push Draw 並列");
+  });
+});

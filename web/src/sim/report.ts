@@ -32,6 +32,7 @@ export function buildMarkdownReport(session: SimSession, analysis: SimAnalysis, 
   }
   if (cs !== undefined) out.push(`* **桿頭速度**：平均 ${cs.toFixed(1)} mph`);
   if (analysis.ballFlight) out.push(`* **目前主要球路**：${analysis.ballFlight}`);
+  if (analysis.flight.total > 0) out.push(`* **球路分布**：${analysis.flight.note}`);
   if (session.device) out.push(`* **模擬器**：${session.device}`);
   const selfReport = profile.filter((l) => !l.startsWith("（"));
   if (selfReport.length) {

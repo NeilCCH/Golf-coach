@@ -26,6 +26,7 @@ enum SimReport {
         }
         if let cs { out.append(String(format: "* **桿頭速度**：平均 %.1f mph", cs)) }
         if let flight = analysis.ballFlight { out.append("* **目前主要球路**：\(flight)") }
+        if analysis.flight.total > 0 { out.append("* **球路分布**：\(analysis.flight.note)") }
         if !session.device.isEmpty { out.append("* **模擬器**：\(session.device)") }
         let selfReport = profile.filter { !$0.hasPrefix("（") }
         if !selfReport.isEmpty {

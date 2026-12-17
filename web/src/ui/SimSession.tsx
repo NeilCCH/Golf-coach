@@ -370,6 +370,7 @@ export function SimSession({ session, videoShots, allSessions, onChange, onDelet
           <section class="card">
             <h2>與理想區間對照{cs !== undefined ? `（桿速 ${cs.toFixed(0)} mph）` : ""}</h2>
             {analysis.ballFlight && <p class="small">球路判定：<strong>{analysis.ballFlight}</strong></p>}
+            {analysis.flight.total > 0 && <p class="small muted">{analysis.flight.note}</p>}
             <table class="sim-table">
               <thead>
                 <tr><th scope="col">項目</th><th scope="col">平均</th><th scope="col">理想</th><th scope="col">狀態</th></tr>

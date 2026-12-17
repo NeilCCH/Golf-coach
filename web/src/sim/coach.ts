@@ -206,7 +206,8 @@ export function buildSimContext(session: SimSession, analysis: SimAnalysis, back
     const status = statusLabel(f.key, rangeStatus(value, range));
     lines.push(`${f.label}：${formatValue(f.key, value)}${range ? `（理想 ${range.text}${status ? `，${status}` : ""}）` : ""}`);
   }
-  if (analysis.ballFlight) lines.push(`球路判定：${analysis.ballFlight}`);
+  if (analysis.ballFlight) lines.push(`球路判定（逐球分類）：${analysis.ballFlight}`);
+  if (analysis.flight.total > 0) lines.push(`球路分布：${analysis.flight.note}`);
   lines.push("", "【App 規則判斷】");
   if (analysis.diagnoses.length === 0) lines.push("沒有明顯問題");
   for (const d of analysis.diagnoses) lines.push(`- ${d.title}：${d.evidence.join("；")}`);
