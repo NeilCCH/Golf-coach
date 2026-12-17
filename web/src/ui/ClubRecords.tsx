@@ -4,6 +4,8 @@ import type { ShotRecord } from "../types";
 import { clubDisplayName } from "../clubs";
 import { ClubArt } from "./ClubArt";
 import { ShotRow, SimRow } from "./RecordRows";
+import { practiceGroups } from "../practice/fiveBall";
+import { dayLabel } from "../report/daily";
 
 interface Props {
   club: string;
@@ -20,11 +22,13 @@ let lastTab: Tab = "video";
 export function ClubRecords({ club, shots, simSessions, onDelete }: Props) {
   const videos = shots.filter((s) => s.setup.club === club);
   const sims = simSessions.filter((s) => s.club === club);
-  const [tab, setTabState] = useState<Tab>(() => (lastTab === "sim" ? (sims.length ? "sim" : "video") : videos.length ? "video" : "sim"));
+  const [chosen, setTabState] = useState<Tab>(() => (lastTab === "sim" ? (sims.length ? "sim" : "video") : videos.length ? "video" : "sim"));
   const setTab = (t: Tab) => {
     lastTab = t;
     setTabState(t);
   };
+  // 資料還沒載入時選到的分頁可能是空的；那一邊沒有紀錄、另一邊有時，顯示有紀錄的那一邊
+  const tab = chosen === "video" && !videos.length && sims.length ? "sim" : chosen === "sim" && !sims.length && videos.length ? "video" : chosen;
 
   return (
     <div class="page">
@@ -53,7 +57,15 @@ export function ClubRecords({ club, shots, simSessions, onDelete }: Props) {
 
       {tab === "video" ? (
         videos.length ? (
-          <ul class="list">{videos.map((s) => <ShotRow key={s.id} shot={s} onDelete={onDelete} />)}</ul>
+          practiceGroups(videos).map((g) => (
+            <section key={g.day} class="practice-day" aria-label={dayLabel(g.day)}>
+              <div class="row">
+                <h2 class="sub-h grow">{dayLabel(g.day)}・{g.shots.length} 支</h2>
+                <a class="button small-button practice-go" href={`#/practice/${g.day}/${encodeURIComponent(club)}`}>五球練習</a>
+              </div>
+              <ul class="list">{[...g.shots].reverse().map((s) => <ShotRow key={s.id} shot={s} onDelete={onDelete} />)}</ul>
+            </section>
+          ))
         ) : (
           <p class="muted">這支桿還沒有揮桿影片。</p>
         )

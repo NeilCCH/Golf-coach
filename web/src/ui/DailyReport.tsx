@@ -106,7 +106,7 @@ export function DailyReport({ day: wanted, shots, simSessions }: Props) {
         <div class="rp-body">
           <Summary lines={report.summary} />
           {report.focus && <Focus report={report} />}
-          {report.clubs.map((c) => <ClubCard key={c.club} c={c} />)}
+          {report.clubs.map((c) => <ClubCard key={c.club} c={c} day={report.day} />)}
           <Menu report={report} />
 
           <button type="button" class="button primary rp-share" onClick={share}>分享（Line 等）</button>
@@ -247,7 +247,7 @@ function distance(c: ClubDay): { carry: string; total?: string; estimated: boole
   return undefined;
 }
 
-function ClubCard({ c }: { c: ClubDay }) {
+function ClubCard({ c, day }: { c: ClubDay; day: string }) {
   const dist = distance(c);
   const meta = [c.sim && `模擬器 ${c.sim.shots} 球`, c.video && `影片 ${c.video.count} 支`].filter(Boolean).join("・");
   const showHistory = c.history.carry !== undefined && c.history.shots > (c.sim?.shots ?? 0);
@@ -294,6 +294,9 @@ function ClubCard({ c }: { c: ClubDay }) {
       <Compare c={c} />
       <Coach items={c.coach} />
       <Equipment c={c} />
+      {c.video && c.video.count >= 2 && (
+        <a class="rp-practice no-print" href={`#/practice/${day}/${encodeURIComponent(c.club)}`}>挑五球細看 ›</a>
+      )}
     </section>
   );
 }
