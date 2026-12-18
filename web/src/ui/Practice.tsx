@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { clubDisplayName } from "../clubs";
 import {
   findGroup, groupStats, isUsable, loadPick, MAX_PICK, PICK_MODE_LABEL, practiceBalls, randomPick, recommend, replacePick, sampleNote,
@@ -29,6 +29,40 @@ function ballNumbers(b: PracticeBall): string[] {
   return out;
 }
 
+/** 從細看的球中挑兩球並排比較 */
+function ComparePicker({ balls }: { balls: PracticeBall[] }) {
+  const [a, setA] = useState(balls[0].shot.id);
+  const [b, setB] = useState(balls[1].shot.id);
+  // 選到的球被換掉時，改回清單裡還有的球
+  const ids = balls.map((x) => x.shot.id);
+  const idA = ids.includes(a) ? a : ids[0];
+  const idB = ids.includes(b) && b !== idA ? b : ids.find((id) => id !== idA)!;
+  // 同一組都是同一天，只顯示時間
+  const label = (x: PracticeBall, i: number) =>
+    `${i + 1}．${new Date(x.shot.createdAt).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })}`;
+  return (
+    <section class="card cmp-pick" aria-label="兩球並排">
+      <h2>兩球並排</h2>
+      <p class="muted small">挑兩球對齊同一個動作，一起慢放或逐格看。</p>
+      <div class="grid2">
+        <label>
+          A
+          <select value={idA} onChange={(e) => setA(e.currentTarget.value)}>
+            {balls.map((x, i) => <option key={x.shot.id} value={x.shot.id} disabled={x.shot.id === idB}>{label(x, i)}</option>)}
+          </select>
+        </label>
+        <label>
+          B
+          <select value={idB} onChange={(e) => setB(e.currentTarget.value)}>
+            {balls.map((x, i) => <option key={x.shot.id} value={x.shot.id} disabled={x.shot.id === idA}>{label(x, i)}</option>)}
+          </select>
+        </label>
+      </div>
+      <a class="button primary" href={`#/compare/${idA}/${idB}`}>並排比較</a>
+    </section>
+  );
+}
+
 /** 每個數字不拆行 */
 function Numbers({ b }: { b: PracticeBall }) {
   return (
@@ -53,25 +87,30 @@ export function Practice({ day, club, shots, simSessions }: Props) {
   /** 正在替換哪一球 */
   const [replacing, setReplacing] = useState<string>();
 
-  // 載入上次的選擇；沒有或已失效就用系統推薦
-  useEffect(() => {
-    const saved = loadPick(day, club);
-    const kept = saved ? validPicks(saved.picks, balls) : [];
-    if (saved && (kept.length || saved.mode === "manual")) {
-      setMode(saved.mode);
-      setPicks(kept);
-    } else {
-      setMode("recommend");
-      setPicks(recommend(balls));
-    }
-    // 只在換組時重新載入；同一組資料更新時保留目前的選擇
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [day, club]);
+  /** 已經為哪一組載入過選擇；資料還沒讀進來時先不決定，避免推薦到空的清單 */
+  const initFor = useRef<string | undefined>(undefined);
+  const groupKey = `${day}|${club}`;
 
-  // 資料變動（例如刪了一球）時把失效的球拿掉
   useEffect(() => {
+    if (initFor.current !== groupKey) {
+      if (group.shots.length === 0) return;
+      initFor.current = groupKey;
+      // 載入上次的選擇；沒有或已失效就用系統推薦
+      const saved = loadPick(day, club);
+      const kept = saved ? validPicks(saved.picks, balls) : [];
+      if (saved && (kept.length || saved.mode === "manual")) {
+        setMode(saved.mode);
+        setPicks(kept);
+      } else {
+        setMode("recommend");
+        setPicks(recommend(balls));
+      }
+      return;
+    }
+    // 同一組資料變動（例如刪了一球）時，只把失效的球拿掉，保留目前的選擇
     setPicks((p) => validPicks(p, balls));
-  }, [balls]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupKey, balls]);
 
   const commit = (m: PickMode, p: Pick[]) => {
     setMode(m);
@@ -191,6 +230,8 @@ export function Practice({ day, club, shots, simSessions }: Props) {
               ))}
             </ol>
           </section>
+
+          {picked.length >= 2 && <ComparePicker balls={picked.map((x) => x.ball)} />}
 
           {mode === "manual" && (
             <section aria-label="這組全部的球">

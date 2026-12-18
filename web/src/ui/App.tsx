@@ -1,6 +1,7 @@
 import { DailyReport } from "./DailyReport";
 import { ClubRecords } from "./ClubRecords";
 import { Practice } from "./Practice";
+import { Compare } from "./Compare";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
   deleteShot, deleteSimSession, listShots, listSimSessions, requestPersistentStorage, saveShot, saveSimSession, settings, addShotWithVideo,
@@ -24,6 +25,7 @@ type Route =
   | { name: "sim"; id: string }
   | { name: "club"; club: string }
   | { name: "practice"; day: string; club: string }
+  | { name: "compare"; a: string; b: string }
   | { name: "report"; day?: string };
 
 function parseRoute(hash: string): Route {
@@ -34,6 +36,7 @@ function parseRoute(hash: string): Route {
   if (parts[0] === "shot" && parts[1]) return { name: "shot", id: parts[1] };
   if (parts[0] === "sim" && parts[1]) return { name: "sim", id: parts[1] };
   if (parts[0] === "report") return { name: "report", day: parts[1] || undefined };
+  if (parts[0] === "compare" && parts[1] && parts[2]) return { name: "compare", a: parts[1], b: parts[2] };
   if (parts[0] === "practice" && parts[1] && parts[2]) return { name: "practice", day: parts[1], club: decodeURIComponent(parts[2]) };
   if (parts[0] === "club" && parts[1]) return { name: "club", club: decodeURIComponent(parts[1]) };
   return { name: "home" };
@@ -170,6 +173,20 @@ export function App() {
     case "practice":
       screen = <Practice day={route.day} club={route.club} shots={shots} simSessions={simSessions} />;
       break;
+    case "compare": {
+      const a = shots.find((s) => s.id === route.a);
+      const b = shots.find((s) => s.id === route.b);
+      screen =
+        a && b ? (
+          <Compare key={`${a.id}-${b.id}`} a={a} b={b} shots={shots} simSessions={simSessions} />
+        ) : (
+          <div class="page">
+            <p class="muted">{shots.length ? "找不到這兩球的紀錄，可能已被刪除。" : "載入中…"}</p>
+            <a class="button" href="#/">回首頁</a>
+          </div>
+        );
+      break;
+    }
     case "settings":
       screen = <Settings shots={shots} simSessions={simSessions} />;
       break;
