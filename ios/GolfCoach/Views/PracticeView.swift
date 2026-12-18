@@ -14,6 +14,9 @@ struct PracticeView: View {
     @State private var loaded = false
     /// 正在替換哪一球
     @State private var replacing: UUID?
+    /// 兩球並排選的 A、B
+    @State private var compareA: UUID?
+    @State private var compareB: UUID?
 
     private var balls: [FiveBall.Ball] {
         let group = FiveBall.group(store.shots, day: day, club: club)
@@ -40,6 +43,8 @@ struct PracticeView: View {
                 }
 
                 pickedSection(all, usable: usable)
+
+                compareSection(all)
 
                 if mode == .manual {
                     Section("勾選要細看的球（最多 \(FiveBall.maxPick) 球）") {
@@ -128,6 +133,50 @@ struct PracticeView: View {
                 }
             }
         }
+    }
+
+    /// 從細看的球中挑兩球並排比較
+    @ViewBuilder
+    private func compareSection(_ all: [FiveBall.Ball]) -> some View {
+        let ids: [UUID] = pickedIDsByTime(all)
+        if ids.count >= 2 {
+            let a: UUID = compareA.flatMap { ids.contains($0) ? $0 : nil } ?? ids[0]
+            let bCandidate: UUID? = compareB.flatMap { ids.contains($0) && $0 != a ? $0 : nil }
+            let b: UUID = bCandidate ?? ids.first(where: { $0 != a }) ?? ids[1]
+            Section {
+                Picker("A", selection: Binding(get: { a }, set: { compareA = $0 })) {
+                    ForEach(ids, id: \.self) { id in
+                        Text(compareLabel(id, ids, all)).tag(id)
+                    }
+                }
+                Picker("B", selection: Binding(get: { b }, set: { compareB = $0 })) {
+                    ForEach(ids.filter { $0 != a }, id: \.self) { id in
+                        Text(compareLabel(id, ids, all)).tag(id)
+                    }
+                }
+                NavigationLink(value: CompareRoute(a: a, b: b)) {
+                    Label("並排比較", systemImage: "rectangle.split.2x1").font(.subheadline.weight(.semibold))
+                }
+            } header: {
+                Text("兩球並排")
+            } footer: {
+                Text("挑兩球對齊同一個動作，一起慢放或逐格看。")
+            }
+        }
+    }
+
+    /// 細看的球，依打球時間排
+    private func pickedIDsByTime(_ all: [FiveBall.Ball]) -> [UUID] {
+        var list: [FiveBall.Ball] = []
+        for b in all where picks.contains(where: { $0.id == b.id }) { list.append(b) }
+        list.sort { $0.shot.createdAt < $1.shot.createdAt }
+        return list.map(\.id)
+    }
+
+    private func compareLabel(_ id: UUID, _ ids: [UUID], _ all: [FiveBall.Ball]) -> String {
+        let n = (ids.firstIndex(of: id) ?? 0) + 1
+        let time = all.first { $0.id == id }?.shot.createdAt.formatted(date: .omitted, time: .shortened) ?? ""
+        return "\(n)．\(time)"
     }
 
     private func pickRow(number: Int, pick: FiveBall.Pick, ball: FiveBall.Ball, others: [FiveBall.Ball]) -> some View {

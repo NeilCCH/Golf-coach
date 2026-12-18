@@ -146,6 +146,9 @@ struct HomeView: View {
             .navigationDestination(for: PracticeRoute.self) { route in
                 PracticeView(day: route.day, club: route.club)
             }
+            .navigationDestination(for: CompareRoute.self) { route in
+                CompareView(aID: route.a, bID: route.b)
+            }
             .overlay {
                 if importing {
                     ProgressView("匯入影片中…")
