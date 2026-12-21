@@ -9,7 +9,7 @@ import type { Round } from "../round/score";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
   deleteShot, deleteSimSession, listShots, listSimSessions, requestPersistentStorage, saveShot, saveSimSession, settings, addShotWithVideo,
-  listTasks, saveTask, deleteTask, listRounds, saveRound, deleteRound,
+  listTasks, saveTask, deleteTask, splitShot, listRounds, saveRound, deleteRound,
 } from "../storage/db";
 import type { SimSession as SimSessionData } from "../sim/types";
 import { SimSession } from "./SimSession";
@@ -67,6 +67,8 @@ export interface ShotActions {
   /** 只改這幾個欄位，套在最新的紀錄上；分析跑很久時，期間填的其他資料不會被蓋掉 */
   patch: (id: string, change: Partial<ShotRecord>) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** 自動剪球：原本的長影片換成好幾球 */
+  split: (originalId: string, clips: ShotRecord[]) => Promise<boolean>;
 }
 
 export function App() {
@@ -140,6 +142,18 @@ export function App() {
     remove: async (id) => {
       await deleteShot(id);
       setShots((list) => list.filter((s) => s.id !== id));
+    },
+    split: async (originalId, clips) => {
+      try {
+        await splitShot(originalId, clips);
+      } catch {
+        setError("剪球沒有存起來，手機空間可能不足。");
+        return false;
+      }
+      const next = [...shotsRef.current.filter((s) => s.id !== originalId), ...clips].sort((a, b) => b.createdAt - a.createdAt);
+      shotsRef.current = next;
+      setShots(next);
+      return true;
     },
   };
 

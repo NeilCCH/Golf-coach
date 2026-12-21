@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { effectiveTempo } from "../analysis/tempo";
 import { clubDisplayName } from "../clubs";
-import {
+import { playRange,
   ALIGN_LABEL, ALIGN_POINTS, alignedTime, anchorFor, availablePoints, clampTime, compareRows, conditionDiffs, defaultPoint, frameStep,
   playbackRate, scaleOf, syncRange, timeLabel, videoTime, type AlignPoint, type Side,
 } from "../practice/compare";
 import { practiceBalls } from "../practice/fiveBall";
 import { dayKey } from "../report/daily";
 import type { SimSession } from "../sim/types";
-import { getVideo, settings } from "../storage/db";
+import { getShotVideo, settings } from "../storage/db";
 import type { ShotRecord } from "../types";
 import { ensureDuration } from "./videoDuration";
 import { when } from "./RecordRows";
@@ -23,14 +23,15 @@ interface Props {
 const RATES = [0.1, 0.25, 0.5, 1];
 
 /** 讀出影片檔並給一個網址；離開畫面時釋放 */
-function useVideoUrl(id: string): { url?: string; missing: boolean } {
+function useVideoUrl(shot: ShotRecord): { url?: string; missing: boolean } {
+  const id = shot.id;
   const [url, setUrl] = useState<string>();
   const [missing, setMissing] = useState(false);
   useEffect(() => {
     let made: string | undefined;
     setUrl(undefined);
     setMissing(false);
-    void getVideo(id).then((blob) => {
+    void getShotVideo(shot).then((blob) => {
       if (!blob) {
         setMissing(true);
         return;
@@ -47,8 +48,8 @@ function useVideoUrl(id: string): { url?: string; missing: boolean } {
 export function Compare({ a, b, shots, simSessions }: Props) {
   const va = useRef<HTMLVideoElement>(null);
   const vb = useRef<HTMLVideoElement>(null);
-  const srcA = useVideoUrl(a.id);
-  const srcB = useVideoUrl(b.id);
+  const srcA = useVideoUrl(a);
+  const srcB = useVideoUrl(b);
   const [durA, setDurA] = useState<number>();
   const [durB, setDurB] = useState<number>();
 
@@ -56,8 +57,8 @@ export function Compare({ a, b, shots, simSessions }: Props) {
   const [point, setPoint] = useState<AlignPoint>(() => defaultPoint(a, b));
   /** 手動對齊時每支影片的對齊點（影片秒數） */
   const [manual, setManual] = useState<{ a: number; b: number }>(() => ({
-    a: anchorFor(a, "impact") ?? anchorFor(a, "top") ?? 0,
-    b: anchorFor(b, "impact") ?? anchorFor(b, "top") ?? 0,
+    a: anchorFor(a, "impact") ?? anchorFor(a, "top") ?? a.clip?.start ?? 0,
+    b: anchorFor(b, "impact") ?? anchorFor(b, "top") ?? b.clip?.start ?? 0,
   }));
   const [t, setT] = useState(0);
   const [rate, setRate] = useState(0.25);
@@ -65,8 +66,10 @@ export function Compare({ a, b, shots, simSessions }: Props) {
 
   const anchorA = point === "manual" ? manual.a : anchorFor(a, point) ?? 0;
   const anchorB = point === "manual" ? manual.b : anchorFor(b, point) ?? 0;
-  const sideA: Side | undefined = durA !== undefined ? { anchor: anchorA, duration: durA, scale: scaleOf(a) } : undefined;
-  const sideB: Side | undefined = durB !== undefined ? { anchor: anchorB, duration: durB, scale: scaleOf(b) } : undefined;
+  const rangeA = durA !== undefined ? playRange(a, durA) : undefined;
+  const rangeB = durB !== undefined ? playRange(b, durB) : undefined;
+  const sideA: Side | undefined = rangeA ? { anchor: anchorA, start: rangeA.start, duration: rangeA.end, scale: scaleOf(a) } : undefined;
+  const sideB: Side | undefined = rangeB ? { anchor: anchorB, start: rangeB.start, duration: rangeB.end, scale: scaleOf(b) } : undefined;
   const range = sideA && sideB ? syncRange(sideA, sideB) : undefined;
   const step = frameStep(a, b);
 
@@ -138,9 +141,9 @@ export function Compare({ a, b, shots, simSessions }: Props) {
   /** 手動對齊：只動其中一支影片 */
   const nudge = (side: "a" | "b", seconds: number) => {
     const shot = side === "a" ? a : b;
-    const dur = side === "a" ? durA : durB;
+    const r = side === "a" ? rangeA : rangeB;
     const videoSeconds = seconds / scaleOf(shot);
-    setManual((m) => ({ ...m, [side]: Math.min(dur ?? Infinity, Math.max(0, m[side] + videoSeconds)) }));
+    setManual((m) => ({ ...m, [side]: Math.min(r?.end ?? Infinity, Math.max(r?.start ?? 0, m[side] + videoSeconds)) }));
   };
 
   const ballA = useMemo(() => practiceBalls({ day: dayKey(a.createdAt), club: a.setup.club, shots: [a] }, shots, simSessions, settings.profile?.driverCarry)[0], [a, shots, simSessions]);

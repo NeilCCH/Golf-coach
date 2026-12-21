@@ -8,7 +8,7 @@ import {
 import {
   FLEX_OPTIONS, KICK_POINT_OPTIONS, headName, isWoodType, newBagClub, weightDirectionLabel, withHeadParts, type Adjustability, type BagClub, type ClubSpecs, type SimSession, type WeightDirection,
 } from "../sim/types";
-import { getVideo, settings } from "../storage/db";
+import { getShotVideo, settings } from "../storage/db";
 import { historySummary, staleTempoShots } from "../analysis/tempo";
 import { analyzeShotVideo } from "../analysis/analyzeShot";
 import { CoachError } from "../coach/client";
@@ -114,7 +114,7 @@ export function Profile({ setup, onSetupChange, simSessions, videoShots, onPatch
     setReanalyzing({ done: 0 });
     for (const [i, shot] of list.entries()) {
       try {
-        const blob = await getVideo(shot.id);
+        const blob = await getShotVideo(shot);
         if (!blob) throw new Error("no video");
         const metrics = await analyzeShotVideo(shot, blob);
         await onPatchShot(shot.id, { metrics });

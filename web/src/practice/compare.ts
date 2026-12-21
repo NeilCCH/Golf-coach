@@ -23,8 +23,10 @@ export const ALIGN_POINTS: AlignPoint[] = ["address", "top", "impact", "manual"]
 export interface Side {
   /** 對齊點在影片裡的時間（影片秒數） */
   anchor: number;
-  /** 影片長度（影片秒數） */
+  /** 影片長度（影片秒數）；剪出來的球是片段結束的時間 */
   duration: number;
+  /** 片段開始的時間（影片秒數）；一般影片是 0 */
+  start?: number;
   /** 真實秒數 = 影片秒數 × scale；一般影片是 1，4 倍慢動作檔是 0.25 */
   scale: number;
 }
@@ -45,6 +47,12 @@ export function defaultPoint(a: ShotRecord, b: ShotRecord): AlignPoint {
   return (["impact", "top", "address"] as const).find((p) => ok.includes(p)) ?? "manual";
 }
 
+/** 這支影片可以播的範圍（影片秒數）：剪出來的球只到片段 */
+export function playRange(shot: ShotRecord, duration: number): { start: number; end: number } {
+  if (!shot.clip) return { start: 0, end: duration };
+  return { start: Math.max(0, shot.clip.start), end: Math.min(duration, shot.clip.end) };
+}
+
 export function scaleOf(shot: ShotRecord): number {
   return playbackTimeScale[shot.playbackSpeed] ?? 1;
 }
@@ -61,7 +69,7 @@ export function alignedTime(side: Side, videoT: number): number {
 
 /** 兩支影片都還有畫面的對齊時間範圍 */
 export function syncRange(a: Side, b: Side): { min: number; max: number } {
-  const min = Math.max(-a.anchor * a.scale, -b.anchor * b.scale);
+  const min = Math.max(((a.start ?? 0) - a.anchor) * a.scale, ((b.start ?? 0) - b.anchor) * b.scale);
   const max = Math.min((a.duration - a.anchor) * a.scale, (b.duration - b.anchor) * b.scale);
   return { min, max: Math.max(min, max) };
 }

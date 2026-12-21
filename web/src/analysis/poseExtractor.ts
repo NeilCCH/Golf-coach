@@ -66,22 +66,24 @@ export async function loadVideo(blob: Blob): Promise<{ video: HTMLVideoElement; 
 
 export async function extractPose(
   blob: Blob,
-  options: { samplesPerSecond?: number; onProgress?: (p: number) => void } = {},
+  options: { samplesPerSecond?: number; onProgress?: (p: number) => void; from?: number; to?: number; maxSeconds?: number } = {},
 ): Promise<PoseSequence> {
   const samplesPerSecond = options.samplesPerSecond ?? 60;
   const landmarker = await loadLandmarker();
   const { video, duration, release } = await loadVideo(blob);
   try {
-    const end = Math.min(duration, MAX_ANALYZED_SECONDS);
+    // 剪出來的球只分析片段；自動剪球時會掃整支影片
+    const from = Math.max(0, Math.min(options.from ?? 0, duration));
+    const end = Math.min(duration, options.to ?? duration, from + (options.maxSeconds ?? MAX_ANALYZED_SECONDS));
     const step = 1 / samplesPerSecond;
     const frames: PoseFrame[] = [];
-    for (let t = 0; t <= end; t += step) {
+    for (let t = from; t <= end; t += step) {
       await seek(video, Math.min(t, Math.max(0, duration - 0.001)));
       lastTimestamp = Math.max(lastTimestamp + 1, Math.round(performance.now()));
       const result = landmarker.detectForVideo(video, lastTimestamp);
       const landmarks = result.landmarks[0];
       frames.push({ time: video.currentTime, joints: landmarks ? toJoints(landmarks) : {} });
-      options.onProgress?.(end > 0 ? Math.min(1, t / end) : 1);
+      options.onProgress?.(end > from ? Math.min(1, (t - from) / (end - from)) : 1);
     }
     const aspectRatio = video.videoHeight > 0 ? video.videoWidth / video.videoHeight : 1;
     return { frames, aspectRatio };

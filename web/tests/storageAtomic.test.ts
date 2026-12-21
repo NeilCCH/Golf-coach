@@ -72,3 +72,25 @@ describe("adding a shot writes the record and the video together", () => {
     expect(await db.getVideo("d")).toBeUndefined();
   });
 });
+
+describe("auto split keeps one video file for all clips", () => {
+  let db: Awaited<ReturnType<typeof freshDb>>;
+  beforeEach(async () => {
+    db = await freshDb();
+  });
+
+  it("replaces the long video record with clips that share its file", async () => {
+    await db.addShotWithVideo(shot("long"), new Blob(["long video"]));
+    const clips = [1, 2].map((k) => shot(`c${k}`, { clip: { sourceId: "long", start: k * 5, end: k * 5 + 4 } }));
+    await db.splitShot("long", clips);
+    expect((await db.listShots()).map((s) => s.id).sort()).toEqual(["c1", "c2"]);
+    expect(await (await db.getShotVideo(clips[0]))!.text()).toBe("long video");
+
+    // 刪掉一球，另一球還在用影片檔
+    await db.deleteShot("c1");
+    expect(await db.getVideo("long")).toBeDefined();
+    // 最後一球刪掉時影片檔一起刪
+    await db.deleteShot("c2");
+    expect(await db.getVideo("long")).toBeUndefined();
+  });
+});

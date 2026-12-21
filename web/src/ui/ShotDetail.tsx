@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { extractKeyframes } from "../analysis/poseExtractor";
 import { analyzeShotVideo } from "../analysis/analyzeShot";
 import { requestCoachFeedback, type Keyframe } from "../coach/client";
-import { getVideo, settings } from "../storage/db";
-import {
+import { getShotVideo, settings } from "../storage/db";
+import { SplitPanel } from "./SplitPanel";
+import { SPLIT_SUGGEST_SECONDS } from "../analysis/swingSplit";
+import { playbackTimeScale,
   ANALYZER_VERSION,
   hasCurrentTempo,
   cameraAngleLabel,
@@ -48,11 +50,15 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
   const [progress, setProgress] = useState<number>();
   const [coaching, setCoaching] = useState(false);
   const [error, setError] = useState<string>();
+  const [duration, setDuration] = useState<number>();
   const sendFrames = settings.sendFrames;
+  /** 剪出來的球只播放這一段 */
+  const clipStart = shot.clip?.start ?? 0;
+  const clipEnd = shot.clip?.end;
 
   useEffect(() => {
     let url: string | undefined;
-    getVideo(shot.id).then((b) => {
+    getShotVideo(shot).then((b) => {
       if (!b) {
         setError("找不到影片檔，可能已被瀏覽器清除。");
         return;
@@ -77,13 +83,14 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
     const v = videoRef.current;
     if (!v) return;
     v.pause();
-    v.currentTime = Math.max(0, Math.min(v.duration || Infinity, v.currentTime + dir * frameStep));
+    v.currentTime = Math.max(clipStart, Math.min(clipEnd ?? (v.duration || Infinity), v.currentTime + dir * frameStep));
   };
 
   const togglePlay = () => {
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
+      if (clipEnd !== undefined && v.currentTime >= clipEnd - 0.02) v.currentTime = clipStart;
       v.playbackRate = rate;
       void v.play();
     } else v.pause();
@@ -201,13 +208,38 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
             {shot.recordedFrameRate ? `・${Math.round(shot.recordedFrameRate)} fps` : ""}
           </p>
         </div>
-        <button type="button" class="icon-button" aria-label="下載影片" onClick={download} disabled={!blob}>
+        <button type="button" class="icon-button" aria-label={shot.clip ? "下載原本整支影片" : "下載影片"} onClick={download} disabled={!blob}>
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
         </button>
       </header>
 
       {videoUrl ? (
-        <video ref={videoRef} class="player" src={videoUrl} playsInline controls preload="auto" onLoadedMetadata={(e) => void ensureDuration(e.currentTarget)} />
+        <video
+          ref={videoRef}
+          class="player"
+          src={videoUrl}
+          playsInline
+          controls
+          preload="auto"
+          onLoadedMetadata={(e) => {
+            const v = e.currentTarget;
+            void ensureDuration(v).then((d) => {
+              setDuration(d);
+              if (shot.clip) v.currentTime = clipStart;
+            });
+          }}
+          onTimeUpdate={(e) => {
+            // 剪出來的球：播到片段結尾就停，拖出片段外就拉回來
+            const v = e.currentTarget;
+            if (clipEnd === undefined || duration === undefined) return;
+            if (v.currentTime > clipEnd + 0.05) {
+              v.pause();
+              v.currentTime = clipEnd;
+            } else if (v.currentTime < clipStart - 0.05) {
+              v.currentTime = clipStart;
+            }
+          }}
+        />
       ) : (
         <div class="player placeholder">{error ? "" : "載入影片中…"}</div>
       )}
@@ -254,6 +286,16 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
         </section>
       )}
 
+      {!shot.clip && blob && duration !== undefined && duration * (playbackTimeScale[shot.playbackSpeed] ?? 1) > SPLIT_SUGGEST_SECONDS && (
+        <SplitPanel
+          shot={shot}
+          blob={blob}
+          duration={duration}
+          onSplit={(clips) => actions.split(shot.id, clips)}
+          onAnalyzed={(id, metrics) => actions.patch(id, { metrics })}
+        />
+      )}
+
       {/* 自填設備數據：匯入影片時就能填，不用等分析跑完 */}
       <DeviceTempoCard shot={shot} videoShots={videoShots} onSave={(deviceTempo) => void actions.patch(shot.id, { deviceTempo })} />
 
@@ -279,7 +321,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
         </p>
       )}
 
-      {metrics && <MetricsCard metrics={metrics} tempo={tempo} cameraAngle={shot.setup.cameraAngle} onSeek={seek} />}
+      {metrics && <MetricsCard metrics={metrics} tempo={tempo} cameraAngle={shot.setup.cameraAngle} onSeek={seek} offset={clipStart} />}
 
       {metrics && (
         <ClubCheck
@@ -339,8 +381,10 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
   );
 }
 
-function MetricsCard({ metrics, tempo, cameraAngle, onSeek }: {
+function MetricsCard({ metrics, tempo, cameraAngle, onSeek, offset = 0 }: {
   metrics: SwingMetrics;
+  /** 剪出來的球：時間從片段開頭算 */
+  offset?: number;
   tempo?: EffectiveTempo;
   cameraAngle: CameraAngle;
   onSeek: (t: number) => void;
@@ -359,7 +403,7 @@ function MetricsCard({ metrics, tempo, cameraAngle, onSeek }: {
         {phases.map(([label, t]) => (
           <button key={label} type="button" class="phase" disabled={t === undefined} onClick={() => t !== undefined && onSeek(t)}>
             <strong>{label}</strong>
-            <small class="mono">{t === undefined ? "—" : `${t.toFixed(2)}s`}</small>
+            <small class="mono">{t === undefined ? "—" : `${(t - offset).toFixed(2)}s`}</small>
           </button>
         ))}
       </div>

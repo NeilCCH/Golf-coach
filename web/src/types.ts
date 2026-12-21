@@ -161,4 +161,18 @@ export interface ShotRecord {
   clubChecked?: boolean;
   coach?: CoachFeedback;
   coachedAt?: number;
+  /** 從長影片自動剪出來的一球：共用原影片檔，只播放這段時間（影片秒數） */
+  clip?: ShotClip;
+}
+
+export interface ShotClip {
+  /** 影片檔存在哪個代號下（原本那支長影片的紀錄代號） */
+  sourceId: string;
+  start: number;
+  end: number;
+}
+
+/** 影片檔的代號：剪出來的球用原影片的 */
+export function videoKey(shot: Pick<ShotRecord, "id" | "clip">): string {
+  return shot.clip?.sourceId ?? shot.id;
 }

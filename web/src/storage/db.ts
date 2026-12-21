@@ -1,5 +1,5 @@
 import { openDB, type DBSchema } from "idb";
-import type { ShotRecord } from "../types";
+import { videoKey, type ShotRecord } from "../types";
 import { emptyEquipment, withHeadParts, type BagClub, type Equipment, type SimSession } from "../sim/types";
 import type { PlayerProfile } from "../profile/types";
 import type { PracticeTask } from "../practice/tasks";
@@ -99,10 +99,42 @@ export async function getVideo(id: string): Promise<Blob | undefined> {
   return (await dbPromise).get("videos", id);
 }
 
+/** 這一球的影片檔；剪出來的球回傳整支原影片，播放時再跳到片段 */
+export async function getShotVideo(shot: Pick<ShotRecord, "id" | "clip">): Promise<Blob | undefined> {
+  return getVideo(videoKey(shot));
+}
+
+/** 刪除一球；影片檔沒有其他球在用時才一起刪 */
 export async function deleteShot(id: string): Promise<void> {
   const db = await dbPromise;
   const tx = db.transaction(["shots", "videos"], "readwrite");
-  await Promise.all([tx.objectStore("shots").delete(id), tx.objectStore("videos").delete(id), tx.done]);
+  const shots = tx.objectStore("shots");
+  const shot = await shots.get(id);
+  const key = shot ? videoKey(shot) : id;
+  await shots.delete(id);
+  const others = (await shots.getAll()).some((s) => videoKey(s) === key);
+  if (!others) await tx.objectStore("videos").delete(key);
+  await tx.done;
+}
+
+/**
+ * 自動剪球：原本的長影片紀錄換成好幾球，同一個交易完成。
+ * 影片檔留在原代號下，剪出來的球都指向它。
+ */
+export async function splitShot(originalId: string, clips: ShotRecord[]): Promise<void> {
+  const db = await dbPromise;
+  const tx = db.transaction(["shots", "videos"], "readwrite");
+  const pending: Promise<unknown>[] = [];
+  try {
+    pending.push(tx.objectStore("shots").delete(originalId).catch(() => undefined));
+    for (const c of clips) pending.push(tx.objectStore("shots").put(c).catch(() => undefined));
+  } catch (e) {
+    try { tx.abort(); } catch { /* 已經中止 */ }
+    await Promise.all([...pending, tx.done.catch(() => undefined)]);
+    throw e;
+  }
+  await Promise.all(pending);
+  await tx.done;
 }
 
 /** 請瀏覽器不要在空間不足時自動清掉資料（不保證一定答應） */
