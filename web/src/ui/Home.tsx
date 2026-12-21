@@ -13,6 +13,8 @@ import { activeShots } from "../sim/types";
 interface Props {
   shots: ShotRecord[];
   simSessions: SimSession[];
+  /** 進行中的練習任務數 */
+  activeTasks: number;
   onNewSimSession: () => void;
   setup: ShotSetup;
   onSetupChange: (s: ShotSetup) => void;
@@ -23,7 +25,7 @@ interface Props {
 const isStandalone = () =>
   matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
-export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange, onImport, onDelete }: Props) {
+export function Home({ shots, simSessions, activeTasks, onNewSimSession, setup, onSetupChange, onImport, onDelete }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const [showInstall, setShowInstall] = useState(!isStandalone());
@@ -116,6 +118,16 @@ export function Home({ shots, simSessions, onNewSimSession, setup, onSetupChange
           <span>
             <strong>今日練習報告</strong>
             <small>{todaySummary(shots, simSessions)}</small>
+          </span>
+        </a>
+      )}
+
+      {activeTasks > 0 && (
+        <a class="card-button" href="#/tasks">
+          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" /></svg>
+          <span>
+            <strong>練習任務（{activeTasks} 項進行中）</strong>
+            <small>每次練習自動複測，和存任務那天比較</small>
           </span>
         </a>
       )}

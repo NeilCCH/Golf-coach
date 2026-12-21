@@ -38,6 +38,8 @@ export interface Distance {
 /** 一條教練回饋：問題、證據、練習方法、下次檢查的目標 */
 export interface CoachItem {
   title: string;
+  /** 模擬器診斷代號（例如 out-to-in），用來對應練習任務的複測指標 */
+  ruleId?: string;
   source: "模擬器" | "影片";
   severity?: Severity;
   evidence: string[];
@@ -247,6 +249,7 @@ export function buildDailyReport(
       for (const [title, e] of issues.slice(0, 2)) {
         out.coach.push({
           title,
+          ruleId: e.d.id,
           source: "模擬器",
           severity: e.d.severity,
           evidence: e.d.evidence.slice(0, 3),

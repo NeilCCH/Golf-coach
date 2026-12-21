@@ -2,22 +2,38 @@ import { openDB, type DBSchema } from "idb";
 import type { ShotRecord } from "../types";
 import { emptyEquipment, withHeadParts, type BagClub, type Equipment, type SimSession } from "../sim/types";
 import type { PlayerProfile } from "../profile/types";
+import type { PracticeTask } from "../practice/tasks";
 
 interface GolfDB extends DBSchema {
   shots: { key: string; value: ShotRecord };
   videos: { key: string; value: Blob };
   simSessions: { key: string; value: SimSession };
+  tasks: { key: string; value: PracticeTask };
 }
 
-const dbPromise = openDB<GolfDB>("golf-coach", 2, {
+const dbPromise = openDB<GolfDB>("golf-coach", 3, {
   upgrade(db, oldVersion) {
     if (oldVersion < 1) {
       db.createObjectStore("shots", { keyPath: "id" });
       db.createObjectStore("videos");
     }
     if (oldVersion < 2) db.createObjectStore("simSessions", { keyPath: "id" });
+    if (oldVersion < 3) db.createObjectStore("tasks", { keyPath: "id" });
   },
 });
+
+export async function listTasks(): Promise<PracticeTask[]> {
+  const tasks = await (await dbPromise).getAll("tasks");
+  return tasks.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function saveTask(task: PracticeTask): Promise<void> {
+  await (await dbPromise).put("tasks", task);
+}
+
+export async function deleteTask(id: string): Promise<void> {
+  await (await dbPromise).delete("tasks", id);
+}
 
 export async function listSimSessions(): Promise<SimSession[]> {
   const sessions = await (await dbPromise).getAll("simSessions");

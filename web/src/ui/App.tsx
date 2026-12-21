@@ -2,9 +2,12 @@ import { DailyReport } from "./DailyReport";
 import { ClubRecords } from "./ClubRecords";
 import { Practice } from "./Practice";
 import { Compare } from "./Compare";
+import { TasksPage, type TaskActions } from "./Tasks";
+import type { PracticeTask } from "../practice/tasks";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
   deleteShot, deleteSimSession, listShots, listSimSessions, requestPersistentStorage, saveShot, saveSimSession, settings, addShotWithVideo,
+  listTasks, saveTask, deleteTask,
 } from "../storage/db";
 import type { SimSession as SimSessionData } from "../sim/types";
 import { SimSession } from "./SimSession";
@@ -26,6 +29,7 @@ type Route =
   | { name: "club"; club: string }
   | { name: "practice"; day: string; club: string }
   | { name: "compare"; a: string; b: string }
+  | { name: "tasks"; id?: string }
   | { name: "report"; day?: string };
 
 function parseRoute(hash: string): Route {
@@ -36,6 +40,7 @@ function parseRoute(hash: string): Route {
   if (parts[0] === "shot" && parts[1]) return { name: "shot", id: parts[1] };
   if (parts[0] === "sim" && parts[1]) return { name: "sim", id: parts[1] };
   if (parts[0] === "report") return { name: "report", day: parts[1] || undefined };
+  if (parts[0] === "tasks") return { name: "tasks", id: parts[1] || undefined };
   if (parts[0] === "compare" && parts[1] && parts[2]) return { name: "compare", a: parts[1], b: parts[2] };
   if (parts[0] === "practice" && parts[1] && parts[2]) return { name: "practice", day: parts[1], club: decodeURIComponent(parts[2]) };
   if (parts[0] === "club" && parts[1]) return { name: "club", club: decodeURIComponent(parts[1]) };
@@ -64,6 +69,7 @@ export function App() {
   const shotsRef = useRef<ShotRecord[]>([]);
   shotsRef.current = shots;
   const [simSessions, setSimSessions] = useState<SimSessionData[]>([]);
+  const [tasks, setTasks] = useState<PracticeTask[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [setup, setSetupState] = useState<ShotSetup>(loadSetup);
   const [error, setError] = useState<string>();
@@ -74,7 +80,7 @@ export function App() {
       scrollTo(0, 0);
     };
     addEventListener("hashchange", onHash);
-    Promise.all([listShots().then(setShots), listSimSessions().then(setSimSessions)])
+    Promise.all([listShots().then(setShots), listSimSessions().then(setSimSessions), listTasks().then(setTasks)])
       .catch(() => setError("無法讀取本機紀錄。"))
       .finally(() => setLoaded(true));
     return () => removeEventListener("hashchange", onHash);
@@ -156,6 +162,28 @@ export function App() {
     await saveSimSession(session).catch(() => setError("儲存失敗，手機空間可能不足。"));
   };
 
+  const taskActions: TaskActions = {
+    tasks,
+    save: async (task) => {
+      try {
+        await saveTask(task);
+      } catch {
+        setError("練習任務沒有存起來，手機空間可能不足。");
+        return;
+      }
+      setTasks((list) => (list.some((t) => t.id === task.id) ? list.map((t) => (t.id === task.id ? task : t)) : [task, ...list]));
+    },
+    remove: async (id) => {
+      try {
+        await deleteTask(id);
+      } catch {
+        setError("刪除失敗，請再試一次。");
+        return;
+      }
+      setTasks((list) => list.filter((t) => t.id !== id));
+    },
+  };
+
   let screen;
   switch (route.name) {
     case "capture":
@@ -165,13 +193,13 @@ export function App() {
       screen = <Profile onPatchShot={actions.patch} setup={setup} onSetupChange={setSetup} simSessions={simSessions} videoShots={shots} />;
       break;
     case "report":
-      screen = <DailyReport day={route.day} shots={shots} simSessions={simSessions} />;
+      screen = <DailyReport day={route.day} shots={shots} simSessions={simSessions} taskActions={taskActions} />;
       break;
     case "club":
       screen = <ClubRecords club={route.club} shots={shots} simSessions={simSessions} onDelete={actions.remove} />;
       break;
     case "practice":
-      screen = <Practice day={route.day} club={route.club} shots={shots} simSessions={simSessions} />;
+      screen = <Practice day={route.day} club={route.club} shots={shots} simSessions={simSessions} taskActions={taskActions} />;
       break;
     case "compare": {
       const a = shots.find((s) => s.id === route.a);
@@ -187,6 +215,9 @@ export function App() {
         );
       break;
     }
+    case "tasks":
+      screen = <TasksPage focus={route.id} shots={shots} simSessions={simSessions} taskActions={taskActions} />;
+      break;
     case "settings":
       screen = <Settings shots={shots} simSessions={simSessions} />;
       break;
@@ -230,6 +261,7 @@ export function App() {
         <Home
           shots={shots}
           simSessions={simSessions}
+          activeTasks={tasks.filter((t) => !t.doneAt).length}
           onNewSimSession={newSimSession}
           setup={setup}
           onSetupChange={setSetup}

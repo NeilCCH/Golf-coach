@@ -9,12 +9,14 @@ import type { SimSession } from "../sim/types";
 import { settings } from "../storage/db";
 import type { ShotRecord } from "../types";
 import { when } from "./RecordRows";
+import { ClubTasks, type TaskActions } from "./Tasks";
 
 interface Props {
   day: string;
   club: string;
   shots: ShotRecord[];
   simSessions: SimSession[];
+  taskActions: TaskActions;
 }
 
 const MODES: PickMode[] = ["recommend", "manual", "random"];
@@ -73,7 +75,7 @@ function Numbers({ b }: { b: PracticeBall }) {
 }
 
 /** 五球練習：從同一天、同一支桿的影片挑最多五球細看，整組數字另外統計 */
-export function Practice({ day, club, shots, simSessions }: Props) {
+export function Practice({ day, club, shots, simSessions, taskActions }: Props) {
   const group = useMemo(() => findGroup(shots, day, club), [shots, day, club]);
   const balls = useMemo(
     () => practiceBalls(group, shots, simSessions, settings.profile?.driverCarry),
@@ -271,6 +273,8 @@ export function Practice({ day, club, shots, simSessions }: Props) {
           <button type="button" class="link" onClick={restart}>重新開始（回到系統推薦）</button>
         </>
       )}
+
+      <ClubTasks club={club} day={day} shots={shots} simSessions={simSessions} taskActions={taskActions} />
     </div>
   );
 }

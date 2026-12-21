@@ -19,11 +19,21 @@ import type { SimSession } from "../sim/types";
 import { settings } from "../storage/db";
 import type { ShotRecord } from "../types";
 import { ClubArt } from "./ClubArt";
+import { SaveTaskButton, type TaskActions } from "./Tasks";
 
 interface Props {
   day?: string;
   shots: ShotRecord[];
   simSessions: SimSession[];
+  taskActions?: TaskActions;
+}
+
+/** 報告建議存成任務時要用的資料 */
+interface TaskCtx {
+  day: string;
+  shots: ShotRecord[];
+  simSessions: SimSession[];
+  taskActions: TaskActions;
 }
 
 const n0 = (v?: number) => (v === undefined ? "—" : v.toFixed(0));
@@ -37,7 +47,7 @@ const Chevron = ({ dir }: { dir: "left" | "right" }) => (
 );
 
 /** 每日練習報告：畫面是手機版面，列印／存 PDF 時換成 A4 版面 */
-export function DailyReport({ day: wanted, shots, simSessions }: Props) {
+export function DailyReport({ day: wanted, shots, simSessions, taskActions }: Props) {
   const days = practiceDays(shots, simSessions);
   const today = dayKey(Date.now());
   const day = wanted ?? (days.includes(today) ? today : days[0]);
@@ -106,7 +116,9 @@ export function DailyReport({ day: wanted, shots, simSessions }: Props) {
         <div class="rp-body">
           <Summary lines={report.summary} />
           {report.focus && <Focus report={report} />}
-          {report.clubs.map((c) => <ClubCard key={c.club} c={c} day={report.day} />)}
+          {report.clubs.map((c) => (
+            <ClubCard key={c.club} c={c} day={report.day} ctx={taskActions && { day: report.day, shots, simSessions, taskActions }} />
+          ))}
           <Menu report={report} />
 
           <button type="button" class="button primary rp-share" onClick={share}>分享（Line 等）</button>
@@ -189,7 +201,7 @@ function Compare({ c }: { c: ClubDay }) {
   );
 }
 
-function Coach({ items }: { items: CoachItem[] }) {
+function Coach({ items, club, ctx }: { items: CoachItem[]; club?: string; ctx?: TaskCtx }) {
   if (!items.length) return null;
   return (
     <div class="rp-coach">
@@ -202,6 +214,7 @@ function Coach({ items }: { items: CoachItem[] }) {
           {it.evidence.length > 0 && <p class="rp-coach-row"><span>依據</span>{it.evidence.join("；")}</p>}
           {it.drill.length > 0 && <p class="rp-coach-row"><span>練習</span>{it.drill.join("；")}</p>}
           {it.target && <p class="rp-coach-row target"><span>下次檢查</span>{it.target}</p>}
+          {ctx && club && <SaveTaskButton item={it} club={club} day={ctx.day} shots={ctx.shots} simSessions={ctx.simSessions} taskActions={ctx.taskActions} />}
         </div>
       ))}
     </div>
@@ -247,7 +260,7 @@ function distance(c: ClubDay): { carry: string; total?: string; estimated: boole
   return undefined;
 }
 
-function ClubCard({ c, day }: { c: ClubDay; day: string }) {
+function ClubCard({ c, day, ctx }: { c: ClubDay; day: string; ctx?: TaskCtx }) {
   const dist = distance(c);
   const meta = [c.sim && `模擬器 ${c.sim.shots} 球`, c.video && `影片 ${c.video.count} 支`].filter(Boolean).join("・");
   const showHistory = c.history.carry !== undefined && c.history.shots > (c.sim?.shots ?? 0);
@@ -292,7 +305,7 @@ function ClubCard({ c, day }: { c: ClubDay; day: string }) {
       {c.video?.tempo ? <TempoBar t={c.video.tempo} /> : c.video && <p class="rp-line">揮桿影片尚未分析</p>}
 
       <Compare c={c} />
-      <Coach items={c.coach} />
+      <Coach items={c.coach} club={c.club} ctx={ctx} />
       <Equipment c={c} />
       {c.video && c.video.count >= 2 && (
         <a class="rp-practice no-print" href={`#/practice/${day}/${encodeURIComponent(c.club)}`}>挑五球細看 ›</a>
