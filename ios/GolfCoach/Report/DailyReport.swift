@@ -54,6 +54,8 @@ struct DailyReport: Equatable {
     /// 一條教練回饋：問題、證據、練習方法、下次檢查的目標
     struct CoachItem: Equatable, Identifiable {
         var title: String
+        /// 模擬器診斷代號（例如 out-to-in），用來對應練習任務的複測指標
+        var ruleID: String? = nil
         /// 「模擬器」或「影片」
         var source: String
         var severity: Severity?
@@ -253,7 +255,7 @@ struct DailyReport: Equatable {
                     issues: issues.prefix(3).map(\.key)
                 )
                 for (title, e) in issues.prefix(2) {
-                    let item = CoachItem(title: title, source: "模擬器", severity: e.d.severity,
+                    let item = CoachItem(title: title, ruleID: e.d.id, source: "模擬器", severity: e.d.severity,
                                          evidence: Array(e.d.evidence.prefix(3)), drill: Array(e.d.advice.prefix(2)),
                                          target: simTarget(e.d.id, club: club, smash: smash, clubSpeed: clubSpeed), count: e.n)
                     out.coach.append(item)

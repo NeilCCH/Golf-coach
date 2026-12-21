@@ -12,6 +12,7 @@ struct HomeView: View {
     @EnvironmentObject private var bag: BagStore
     @EnvironmentObject private var profileStore: ProfileStore
     @EnvironmentObject private var sims: SimStore
+    @EnvironmentObject private var tasks: TaskStore
     @State private var pickedItem: PhotosPickerItem?
     @State private var importing = false
     @State private var errorMessage: String?
@@ -101,6 +102,22 @@ struct HomeView: View {
                     }
                 }
 
+                if !tasks.active.isEmpty {
+                    Section {
+                        Button { path.append(TasksRoute()) } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("練習任務（\(tasks.active.count) 項進行中）").font(.headline)
+                                    Text("每次練習自動複測，和存任務那天比較").font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: "checklist")
+                            }
+                            .padding(.vertical, 6)
+                        }
+                    }
+                }
+
                 Section("我的球桿紀錄") {
                     let clubs = clubSummary
                     if clubs.isEmpty {
@@ -148,6 +165,9 @@ struct HomeView: View {
             }
             .navigationDestination(for: CompareRoute.self) { route in
                 CompareView(aID: route.a, bID: route.b)
+            }
+            .navigationDestination(for: TasksRoute.self) { route in
+                TasksView(focus: route.focus)
             }
             .overlay {
                 if importing {

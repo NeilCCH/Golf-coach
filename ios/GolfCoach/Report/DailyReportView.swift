@@ -240,7 +240,7 @@ private struct ReportClubCard: View {
                 }
             }
             CompareRow(club: c)
-            CoachList(items: c.coach)
+            CoachList(items: c.coach, club: c.club, day: day)
             EquipmentList(notes: c.equipment)
             if let v = c.video, v.count >= 2 {
                 Divider()
@@ -367,6 +367,9 @@ struct CompareRow: View {
 struct CoachList: View {
     let items: [DailyReport.CoachItem]
     var paper = false
+    /// 手機版面給球桿和日期，每項建議下面會有「存成練習任務」
+    var club: String? = nil
+    var day: Date? = nil
 
     var body: some View {
         if !items.isEmpty {
@@ -387,6 +390,9 @@ struct CoachList: View {
                         if !it.evidence.isEmpty { row("依據", it.evidence.joined(separator: "；")) }
                         if !it.drill.isEmpty { row("練習", it.drill.joined(separator: "；")) }
                         if let t = it.target { row("下次檢查", t, strong: true) }
+                        if !paper, let club, let day {
+                            SaveTaskButton(item: it, club: club, day: day).padding(.top, 2)
+                        }
                     }
                     .padding(paper ? 9 : 12)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -68,6 +68,8 @@ struct PracticeView: View {
                     Button("重新開始（回到系統推薦）") { restart(all) }
                 }
             }
+
+            ClubTasksSection(club: club, day: day)
         }
         .navigationTitle("五球練習・\(ClubNames.display(club))")
         .navigationBarTitleDisplayMode(.inline)
