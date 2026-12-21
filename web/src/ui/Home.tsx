@@ -1,4 +1,4 @@
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { clubOptions, GOALS, cameraAngleLabel, handednessLabel } from "../types";
 import type { CameraAngle, Handedness, ShotRecord, ShotSetup } from "../types";
 import { MAX_RECORDING_SECONDS } from "./Capture";
@@ -8,6 +8,7 @@ import type { SimSession } from "../sim/types";
 import { clubDisplayName, clubOrder } from "../clubs";
 import { ClubArt } from "./ClubArt";
 import { dayKey, dayLabel, practiceDays } from "../report/daily";
+import { canPromptInstall, installHint, onInstallChange, promptInstall } from "./install";
 import { activeShots } from "../sim/types";
 
 interface Props {
@@ -29,6 +30,8 @@ export function Home({ shots, simSessions, activeTasks, onNewSimSession, setup, 
   const fileInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const [showInstall, setShowInstall] = useState(!isStandalone());
+  const [installable, setInstallable] = useState(canPromptInstall());
+  useEffect(() => onInstallChange(() => setInstallable(canPromptInstall())), []);
   const avatar = settings.avatar;
   const clubs = clubSummary(shots, simSessions);
   const [ask, setAsk] = useState<"capture" | "upload">();
@@ -72,7 +75,10 @@ export function Home({ shots, simSessions, activeTasks, onNewSimSession, setup, 
 
       {showInstall && (
         <div class="notice">
-          <span>在 iPhone 上：點 Safari 的「分享」→「加入主畫面」，之後就像 App 一樣從桌面開啟，練習場沒網路也能用。</span>
+          <span>{installable ? "可以把高球教練安裝到手機桌面，之後像 App 一樣開啟，練習場和球場沒網路也能用。" : installHint()}</span>
+          {installable && (
+            <button type="button" class="link" onClick={() => void promptInstall().then((ok) => ok && setShowInstall(false))}>安裝</button>
+          )}
           <button type="button" class="link" onClick={() => setShowInstall(false)}>關閉</button>
         </div>
       )}
@@ -121,6 +127,14 @@ export function Home({ shots, simSessions, activeTasks, onNewSimSession, setup, 
           </span>
         </a>
       )}
+
+      <a class="card-button" href="#/rounds">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V3l11 4-11 4" /><path d="M3 21h14" /></svg>
+        <span>
+          <strong>下場記分</strong>
+          <small>9／18 洞逐洞記桿數、推桿與開球落點，沒有網路也能用</small>
+        </span>
+      </a>
 
       {activeTasks > 0 && (
         <a class="card-button" href="#/tasks">

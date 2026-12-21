@@ -3,15 +3,17 @@ import type { ShotRecord } from "../types";
 import { emptyEquipment, withHeadParts, type BagClub, type Equipment, type SimSession } from "../sim/types";
 import type { PlayerProfile } from "../profile/types";
 import type { PracticeTask } from "../practice/tasks";
+import type { Round } from "../round/score";
 
 interface GolfDB extends DBSchema {
   shots: { key: string; value: ShotRecord };
   videos: { key: string; value: Blob };
   simSessions: { key: string; value: SimSession };
   tasks: { key: string; value: PracticeTask };
+  rounds: { key: string; value: Round };
 }
 
-const dbPromise = openDB<GolfDB>("golf-coach", 3, {
+const dbPromise = openDB<GolfDB>("golf-coach", 4, {
   upgrade(db, oldVersion) {
     if (oldVersion < 1) {
       db.createObjectStore("shots", { keyPath: "id" });
@@ -19,8 +21,22 @@ const dbPromise = openDB<GolfDB>("golf-coach", 3, {
     }
     if (oldVersion < 2) db.createObjectStore("simSessions", { keyPath: "id" });
     if (oldVersion < 3) db.createObjectStore("tasks", { keyPath: "id" });
+    if (oldVersion < 4) db.createObjectStore("rounds", { keyPath: "id" });
   },
 });
+
+export async function listRounds(): Promise<Round[]> {
+  const rounds = await (await dbPromise).getAll("rounds");
+  return rounds.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function saveRound(round: Round): Promise<void> {
+  await (await dbPromise).put("rounds", round);
+}
+
+export async function deleteRound(id: string): Promise<void> {
+  await (await dbPromise).delete("rounds", id);
+}
 
 export async function listTasks(): Promise<PracticeTask[]> {
   const tasks = await (await dbPromise).getAll("tasks");
@@ -129,6 +145,13 @@ export const settings = {
     const t = v.trim();
     if (t) localStorage.setItem(KEY_API, t);
     else localStorage.removeItem(KEY_API);
+  },
+  /** 記分時螢幕保持亮著（預設開） */
+  get keepAwake(): boolean {
+    return localStorage.getItem("golfcoach.keepAwake") !== "false";
+  },
+  set keepAwake(v: boolean) {
+    localStorage.setItem("golfcoach.keepAwake", String(v));
   },
   get sendFrames(): boolean {
     return localStorage.getItem(KEY_FRAMES) !== "false";

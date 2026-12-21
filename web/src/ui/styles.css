@@ -545,3 +545,66 @@ button.hero { border: 0; width: 100%; text-align: left; cursor: pointer; font: i
 .task-mini { list-style: none; padding: 0; margin: 0 0 8px; }
 .task-mini a { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
 .task-add { display: flex; flex-direction: column; gap: 6px; }
+
+/* 下場記分 */
+.round-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.round-list a { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none; }
+.round-list b { display: block; font-size: 16px; }
+.round-list small { display: block; font-size: 12px; }
+.round-score, .round-total { display: flex; flex-direction: column; align-items: flex-end; font-size: 24px; font-weight: 700; line-height: 1.1; color: var(--brand); }
+.round-score small, .round-total small { font-size: 12px; font-weight: 600; color: var(--muted); }
+.round-tabs { margin: 0 0 12px; }
+.round-tabs button { flex: 1; }
+.hole-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 10px; scrollbar-width: none; }
+.hole-strip button { flex: 0 0 40px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font: inherit; color: var(--muted); font-size: 11px; cursor: pointer; }
+.hole-strip button b { font-size: 16px; color: var(--ink); }
+.hole-strip button.done { background: var(--brand-bg); }
+.hole-strip button.is-on { border-color: var(--brand); outline: 2px solid var(--brand); outline-offset: -1px; }
+.hole-card { display: flex; flex-direction: column; gap: 14px; }
+.hole-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.hole-head h2 { margin: 0; font-size: 22px; }
+.par-row button { min-width: 64px; }
+.stepper { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.stepper-label { font-size: 13px; color: var(--muted); }
+.stepper-row { display: flex; align-items: center; gap: 14px; }
+.stepper-row button { width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); font-size: 26px; line-height: 1; color: var(--brand); cursor: pointer; }
+.stepper-row button:disabled { opacity: 0.35; }
+.stepper-row output { min-width: 48px; text-align: center; font-size: 30px; font-weight: 700; }
+.stepper.big .stepper-row button { width: 68px; height: 68px; font-size: 32px; }
+.stepper.big .stepper-row output { min-width: 72px; font-size: 52px; }
+.stepper .link.small { font-size: 12px; min-height: 0; padding: 0; }
+.hole-name { margin: -8px 0 0; text-align: center; font-size: 14px; color: var(--brand); font-weight: 600; }
+.hole-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fairway { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.fairway .choice-row button { min-width: 76px; }
+.hole-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.scorecard { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; overflow-x: auto; }
+.scorecard-table { border-collapse: collapse; width: 100%; min-width: 340px; background: var(--card); border-radius: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.scorecard-table th, .scorecard-table td { padding: 6px 2px; text-align: center; border-bottom: 1px solid var(--line); }
+.scorecard-table th[scope="row"] { text-align: left; padding-left: 8px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.scorecard-table th.is-current { background: var(--brand-bg); }
+.scorecard-table th .link { min-height: 0; padding: 0; font-size: 13px; }
+.scorecard-table tr.strokes td { font-weight: 700; font-size: 15px; }
+.scorecard-table td.under { color: #c8362b; }
+.scorecard-table td.over { color: var(--brand); }
+.scorecard-table td.over2 { color: var(--amber); }
+.scorecard-table td:last-child, .scorecard-table th:last-child { font-weight: 700; background: #f7f6f2; }
+.round-headline { margin: 0 0 8px; font-size: 16px; }
+.round-headline b { font-size: 28px; }
+.round-dist { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.round-dist li { padding: 4px 10px; border-radius: 999px; background: var(--brand-bg); font-size: 13px; }
+.round-tip { padding: 8px 0; border-top: 1px solid var(--line); }
+.round-tip:first-of-type { border-top: 0; }
+.round-tip p { margin: 2px 0; }
+.round-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.round-actions .button { flex: 1 1 140px; }
+.hole-grid .stepper-row { gap: 8px; }
+.hole-grid .stepper-row button { width: 46px; height: 46px; font-size: 22px; }
+.hole-grid .stepper-row output { min-width: 34px; font-size: 26px; }
+@media (max-width: 380px) {
+  .hole-grid { gap: 4px; }
+  .hole-grid .stepper-row { gap: 4px; }
+  .hole-grid .stepper-row button { width: 40px; height: 40px; }
+  .hole-grid .stepper-row output { min-width: 28px; font-size: 24px; }
+  .par-row button { min-width: 56px; }
+}

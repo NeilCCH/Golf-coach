@@ -10,6 +10,7 @@ import { dayKey } from "../report/daily";
 import type { SimSession } from "../sim/types";
 import { getVideo, settings } from "../storage/db";
 import type { ShotRecord } from "../types";
+import { ensureDuration } from "./videoDuration";
 import { when } from "./RecordRows";
 
 interface Props {
@@ -179,7 +180,7 @@ export function Compare({ a, b, shots, simSessions }: Props) {
                 playsInline
                 muted
                 preload="auto"
-                onLoadedMetadata={(e) => setDur(e.currentTarget.duration)}
+                onLoadedMetadata={(e) => void ensureDuration(e.currentTarget).then(setDur)}
               />
             ) : (
               <div class="cmp-video placeholder">{src.missing ? "找不到影片檔" : "載入中…"}</div>

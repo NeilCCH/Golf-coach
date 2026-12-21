@@ -30,6 +30,7 @@ import { shiftText, toCm } from "../analysis/units";
 import { clubKind, clubKindLabel, clubMismatch } from "../analysis/clubGuess";
 import { effectiveTempo, isTempoIssue, MIN_PAIRS, tempoCorrection, shotTempoLines, tempoHistoryLines, validDeviceTempo, withEffectiveTempo, type EffectiveTempo } from "../analysis/tempo";
 import { estimateSpeed, linkableSessions, TORSO_METERS, type SpeedEstimate } from "../speed/estimate";
+import { ensureDuration } from "./videoDuration";
 import type { DeviceTempo, SimLink } from "../types";
 
 interface Props {
@@ -206,7 +207,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
       </header>
 
       {videoUrl ? (
-        <video ref={videoRef} class="player" src={videoUrl} playsInline controls preload="auto" />
+        <video ref={videoRef} class="player" src={videoUrl} playsInline controls preload="auto" onLoadedMetadata={(e) => void ensureDuration(e.currentTarget)} />
       ) : (
         <div class="player placeholder">{error ? "" : "載入影片中…"}</div>
       )}

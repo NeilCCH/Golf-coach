@@ -4,10 +4,12 @@ import { Practice } from "./Practice";
 import { Compare } from "./Compare";
 import { TasksPage, type TaskActions } from "./Tasks";
 import type { PracticeTask } from "../practice/tasks";
+import { RoundPage, RoundsPage, type RoundActions } from "./Rounds";
+import type { Round } from "../round/score";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
   deleteShot, deleteSimSession, listShots, listSimSessions, requestPersistentStorage, saveShot, saveSimSession, settings, addShotWithVideo,
-  listTasks, saveTask, deleteTask,
+  listTasks, saveTask, deleteTask, listRounds, saveRound, deleteRound,
 } from "../storage/db";
 import type { SimSession as SimSessionData } from "../sim/types";
 import { SimSession } from "./SimSession";
@@ -30,6 +32,8 @@ type Route =
   | { name: "practice"; day: string; club: string }
   | { name: "compare"; a: string; b: string }
   | { name: "tasks"; id?: string }
+  | { name: "rounds" }
+  | { name: "round"; id: string }
   | { name: "report"; day?: string };
 
 function parseRoute(hash: string): Route {
@@ -40,6 +44,8 @@ function parseRoute(hash: string): Route {
   if (parts[0] === "shot" && parts[1]) return { name: "shot", id: parts[1] };
   if (parts[0] === "sim" && parts[1]) return { name: "sim", id: parts[1] };
   if (parts[0] === "report") return { name: "report", day: parts[1] || undefined };
+  if (parts[0] === "rounds") return { name: "rounds" };
+  if (parts[0] === "round" && parts[1]) return { name: "round", id: parts[1] };
   if (parts[0] === "tasks") return { name: "tasks", id: parts[1] || undefined };
   if (parts[0] === "compare" && parts[1] && parts[2]) return { name: "compare", a: parts[1], b: parts[2] };
   if (parts[0] === "practice" && parts[1] && parts[2]) return { name: "practice", day: parts[1], club: decodeURIComponent(parts[2]) };
@@ -70,6 +76,7 @@ export function App() {
   shotsRef.current = shots;
   const [simSessions, setSimSessions] = useState<SimSessionData[]>([]);
   const [tasks, setTasks] = useState<PracticeTask[]>([]);
+  const [rounds, setRounds] = useState<Round[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [setup, setSetupState] = useState<ShotSetup>(loadSetup);
   const [error, setError] = useState<string>();
@@ -80,7 +87,7 @@ export function App() {
       scrollTo(0, 0);
     };
     addEventListener("hashchange", onHash);
-    Promise.all([listShots().then(setShots), listSimSessions().then(setSimSessions), listTasks().then(setTasks)])
+    Promise.all([listShots().then(setShots), listSimSessions().then(setSimSessions), listTasks().then(setTasks), listRounds().then(setRounds)])
       .catch(() => setError("無法讀取本機紀錄。"))
       .finally(() => setLoaded(true));
     return () => removeEventListener("hashchange", onHash);
@@ -184,6 +191,30 @@ export function App() {
     },
   };
 
+  const roundActions: RoundActions = {
+    rounds,
+    save: async (round) => {
+      // 先更新畫面，記分時按鈕才不會卡；存不進去再提示
+      setRounds((list) => (list.some((r) => r.id === round.id) ? list.map((r) => (r.id === round.id ? round : r)) : [round, ...list]));
+      try {
+        await saveRound(round);
+        return true;
+      } catch {
+        setError("記分沒有存起來，手機空間可能不足。");
+        return false;
+      }
+    },
+    remove: async (id) => {
+      try {
+        await deleteRound(id);
+      } catch {
+        setError("刪除失敗，請再試一次。");
+        return;
+      }
+      setRounds((list) => list.filter((r) => r.id !== id));
+    },
+  };
+
   let screen;
   switch (route.name) {
     case "capture":
@@ -213,6 +244,21 @@ export function App() {
             <a class="button" href="#/">回首頁</a>
           </div>
         );
+      break;
+    }
+    case "rounds":
+      screen = <RoundsPage roundActions={roundActions} />;
+      break;
+    case "round": {
+      const round = rounds.find((r) => r.id === route.id);
+      screen = round ? (
+        <RoundPage key={round.id} round={round} roundActions={roundActions} />
+      ) : (
+        <div class="page">
+          <p class="muted">{loaded ? "找不到這場紀錄。" : "讀取中…"}</p>
+          <a class="button" href="#/rounds">回記分列表</a>
+        </div>
+      );
       break;
     }
     case "tasks":
