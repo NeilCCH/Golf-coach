@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import SwiftUI
 
@@ -94,6 +95,66 @@ final class ShotStore: ObservableObject {
 
     func delete(_ shot: ShotRecord) {
         do { try tryDelete(shot) } catch { saveError = Self.message(error) }
+    }
+
+    // MARK: 自動剪球
+
+    /// 把一段長影片切成多球：每球各自匯出一個影片檔，一次寫進紀錄檔，成功後才刪原本的長影片。
+    /// 任何一步失敗都會清掉已匯出的片段，原本的紀錄和影片不動。
+    @discardableResult
+    func split(_ shotID: UUID, swings: [SwingSplit.Candidate]) async throws -> [ShotRecord] {
+        guard let original = shot(id: shotID), !swings.isEmpty else { return [] }
+        let source = videoURL(for: original)
+        let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension
+        var exported: [URL] = []
+        do {
+            var names: [String] = []
+            for swing in swings {
+                let name = "\(UUID().uuidString).\(ext)"
+                let url = videosDirectory.appendingPathComponent(name)
+                try await Self.exportClip(from: source, to: url, start: swing.start, end: swing.end)
+                exported.append(url)
+                names.append(name)
+            }
+            let clips = Self.clipRecords(from: original, swings: swings, fileNames: names)
+            guard let index = shots.firstIndex(where: { $0.id == shotID }) else { throw CocoaError(.fileNoSuchFile) }
+            var next = shots
+            next.remove(at: index)
+            next.append(contentsOf: clips)
+            next.sort { $0.createdAt > $1.createdAt }
+            try persist(next)
+            shots = next
+            try? fileManager.removeItem(at: source)
+            return clips
+        } catch {
+            for url in exported { try? fileManager.removeItem(at: url) }
+            throw error
+        }
+    }
+
+    /// 切出來的每一球：時間＝原影片時間＋片段起點，沿用球桿、來源、慢動作設定；分析數據要重跑
+    nonisolated static func clipRecords(from original: ShotRecord, swings: [SwingSplit.Candidate], fileNames: [String]) -> [ShotRecord] {
+        zip(swings, fileNames).map { swing, name in
+            var clip = ShotRecord(videoFileName: name, source: original.source, setup: original.setup,
+                                  playbackSpeed: original.playbackSpeed, recordedFrameRate: original.recordedFrameRate)
+            clip.createdAt = original.createdAt.addingTimeInterval(swing.start)
+            return clip
+        }
+    }
+
+    private nonisolated static func exportClip(from source: URL, to destination: URL, start: Double, end: Double) async throws {
+        let asset = AVURLAsset(url: source)
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        session.outputURL = destination
+        session.outputFileType = destination.pathExtension.lowercased() == "mp4" ? .mp4 : .mov
+        session.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
+                                        end: CMTime(seconds: end, preferredTimescale: 600))
+        await session.export()
+        if session.status != .completed {
+            throw session.error ?? CocoaError(.fileWriteUnknown)
+        }
     }
 
     static func message(_ error: Error) -> String {

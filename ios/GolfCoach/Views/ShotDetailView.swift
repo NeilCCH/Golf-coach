@@ -16,6 +16,8 @@ struct ShotDetailView: View {
     @State private var preparingShare = false
     @State private var copiedPrompt = false
     @State private var shareItems: ShareItems?
+    @State private var videoSeconds: Double?
+    @Environment(\.dismiss) private var dismiss
 
     private var shot: ShotRecord? { store.shot(id: shotID) }
 
@@ -33,6 +35,10 @@ struct ShotDetailView: View {
             if let shot, player.currentItem == nil {
                 player.replaceCurrentItem(with: AVPlayerItem(url: store.videoURL(for: shot)))
             }
+        }
+        .task(id: shotID) {
+            guard let shot else { return }
+            videoSeconds = try? await AVURLAsset(url: store.videoURL(for: shot)).load(.duration).seconds
         }
         .onDisappear { player.pause() }
         .sheet(item: $shareItems) { ActivityView(items: $0.items) }
@@ -60,6 +66,14 @@ struct ShotDetailView: View {
                     guard var updated = store.shot(id: shot.id) else { return }
                     updated.deviceTempo = t
                     store.update(updated)
+                }
+
+                // 長影片：自動找出每一次揮桿，切成一球一筆
+                if let seconds = videoSeconds, seconds * shot.playbackSpeed.timeScale > SwingSplit.suggestSeconds {
+                    SplitCard(shot: shot, videoURL: store.videoURL(for: shot)) { _ in
+                        player.pause()
+                        dismiss()
+                    }
                 }
 
                 if store.analyzing.contains(shot.id) {

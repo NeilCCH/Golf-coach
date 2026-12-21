@@ -22,6 +22,7 @@ enum PoseExtractor {
     static func extract(
         from url: URL,
         samplesPerSecond: Double = 60,
+        maxSeconds: Double = maxDuration,
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> PoseSequence {
         let asset = AVURLAsset(url: url)
@@ -33,7 +34,7 @@ enum PoseExtractor {
         let oriented = naturalSize.applying(transform)
         let width = abs(oriented.width), height = abs(oriented.height)
         let orientation = imageOrientation(for: transform)
-        let analyzedDuration = min(duration, maxDuration)
+        let analyzedDuration = min(duration, maxSeconds)
 
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(
