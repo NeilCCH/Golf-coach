@@ -102,6 +102,20 @@ struct HomeView: View {
                     }
                 }
 
+                Section {
+                    Button { path.append(RoundsRoute()) } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("下場記分").font(.headline)
+                                Text("9／18 洞逐洞記桿數、推桿與開球落點，沒有網路也能用").font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "flag")
+                        }
+                        .padding(.vertical, 6)
+                    }
+                }
+
                 if !tasks.active.isEmpty {
                     Section {
                         Button { path.append(TasksRoute()) } label: {
@@ -165,6 +179,9 @@ struct HomeView: View {
             }
             .navigationDestination(for: CompareRoute.self) { route in
                 CompareView(aID: route.a, bID: route.b)
+            }
+            .navigationDestination(for: RoundsRoute.self) { _ in
+                RoundsView()
             }
             .navigationDestination(for: TasksRoute.self) { route in
                 TasksView(focus: route.focus)

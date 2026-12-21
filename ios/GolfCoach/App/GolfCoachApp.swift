@@ -7,17 +7,20 @@ struct GolfCoachApp: App {
     @StateObject private var profile = ProfileStore()
     @StateObject private var sims = SimStore()
     @StateObject private var tasks = TaskStore()
+    @StateObject private var rounds = RoundStore()
 
     var body: some Scene {
         WindowGroup {
             HomeView()
                 .modifier(SaveErrorAlert(store: store))
                 .modifier(TaskSaveErrorAlert(tasks: tasks))
+                .modifier(RoundSaveErrorAlert(rounds: rounds))
                 .environmentObject(store)
                 .environmentObject(bag)
                 .environmentObject(profile)
                 .environmentObject(sims)
                 .environmentObject(tasks)
+                .environmentObject(rounds)
                 .tint(Theme.brand)
         }
     }
@@ -51,6 +54,22 @@ private struct TaskSaveErrorAlert: ViewModifier {
             Button("好", role: .cancel) {}
         } message: {
             Text(tasks.saveError ?? "")
+        }
+    }
+}
+
+/// 記分存檔失敗時提示使用者
+private struct RoundSaveErrorAlert: ViewModifier {
+    @ObservedObject var rounds: RoundStore
+
+    func body(content: Content) -> some View {
+        content.alert(
+            "沒有存起來",
+            isPresented: Binding(get: { rounds.saveError != nil }, set: { if !$0 { rounds.saveError = nil } })
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(rounds.saveError ?? "")
         }
     }
 }
