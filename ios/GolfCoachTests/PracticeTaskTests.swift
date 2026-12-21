@@ -122,7 +122,7 @@ final class PracticeTaskTests: XCTestCase {
     }
 
     func testStartsWithoutBaselineWhenDayHasNoData() throws {
-        let task = PracticeTasks.task(metric: .aoa, club: club, day: day(16), shots: [], sims: [])
+        let task = PracticeTasks.task(metric: .aoa, club: club, day: day(16), shots: [], sims: [], now: date(16, hour: 20))
         XCTAssertNil(task.baseline)
         XCTAssertEqual(task.title, "改善入射角")
         let a = try XCTUnwrap(PracticeTasks.attempts(task, shots: [], sims: [session(17, [[.aoa: 1.2]])]).first)
