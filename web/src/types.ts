@@ -1,3 +1,4 @@
+import type { Tracer } from "./tracer/tracer";
 import type { SimShot } from "./sim/types";
 export type Handedness = "right" | "left";
 export type CameraAngle = "downTheLine" | "faceOn";
@@ -155,6 +156,8 @@ export interface ShotRecord {
   metrics?: SwingMetrics;
   /** 這支影片對應的模擬器實測數據，用來校正桿頭速度估計 */
   simLink?: SimLink;
+  /** 球路疊圖：擊球點、球路形狀、落點 */
+  tracer?: Tracer;
   /** 自填設備數據：手錶或感測器量到的節奏（真實秒數） */
   deviceTempo?: DeviceTempo;
   /** 球友確認過球桿沒記錯（不再提醒「看起來像木桿／鐵桿」） */

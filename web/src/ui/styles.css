@@ -618,3 +618,18 @@ button.hero { border: 0; width: 100%; text-align: left; cursor: pointer; font: i
 .split-item img, .split-thumb { width: 72px; height: 54px; object-fit: cover; border-radius: 8px; background: var(--line); flex: none; }
 .split-item b { display: block; }
 .split-item small { display: block; font-size: 12px; }
+
+/* 球路疊圖 */
+.player-wrap { position: relative; }
+.tracer-overlay { position: absolute; pointer-events: none; overflow: visible; touch-action: none; }
+.tracer-overlay.editing { pointer-events: auto; cursor: crosshair; outline: 2px dashed rgba(255, 255, 255, .6); outline-offset: -2px; border-radius: 4px; }
+.tracer-glow { fill: none; stroke: rgba(255, 255, 255, .55); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+.tracer-line { fill: none; stroke: #ff3b2f; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.tracer-ball { fill: #fff; stroke: #ff3b2f; stroke-width: 2.5; }
+.tracer-handle { fill: rgba(255, 59, 47, .25); stroke: #ff3b2f; stroke-width: 3; }
+.tracer-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.tracer-row > span { font-weight: 600; min-width: 2.5em; }
+.tracer-row .segmented { flex: 1; }
+.tracer-actions { margin-top: 10px; }
+.tracer-actions .button { width: auto; flex: 1 1 40%; }
+.tracer-remove { color: #a3271e; border-color: #a3271e; }

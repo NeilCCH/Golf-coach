@@ -33,6 +33,8 @@ import { clubKind, clubKindLabel, clubMismatch } from "../analysis/clubGuess";
 import { effectiveTempo, isTempoIssue, MIN_PAIRS, tempoCorrection, shotTempoLines, tempoHistoryLines, validDeviceTempo, withEffectiveTempo, type EffectiveTempo } from "../analysis/tempo";
 import { estimateSpeed, linkableSessions, TORSO_METERS, type SpeedEstimate } from "../speed/estimate";
 import { ensureDuration } from "./videoDuration";
+import { TracerCard, TracerOverlay, type TracerMode } from "./Tracer";
+import type { Tracer } from "../tracer/tracer";
 import type { DeviceTempo, SimLink } from "../types";
 
 interface Props {
@@ -51,6 +53,27 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
   const [coaching, setCoaching] = useState(false);
   const [error, setError] = useState<string>();
   const [duration, setDuration] = useState<number>();
+  /** 球路線：拖拉時先改畫面，放開才存檔 */
+  const [tracer, setTracer] = useState<Tracer | undefined>(shot.tracer);
+  const [tracerMode, setTracerMode] = useState<TracerMode>();
+  useEffect(() => {
+    setTracer(shot.tracer);
+    setTracerMode(undefined);
+  }, [shot.id]);
+  const saveTracer = (t: Tracer | undefined) => {
+    setTracer(t);
+    void actions.patch(shot.id, { tracer: t });
+  };
+  const chooseTracerMode = (m: TracerMode | undefined) => {
+    setTracerMode(m);
+    const v = videoRef.current;
+    const impact = shot.metrics?.phases.impact;
+    if (m && v) {
+      v.pause();
+      // 停在擊球前一點，球還在地上，比較好點
+      if (impact !== undefined) v.currentTime = Math.max(clipStart, impact - 0.02);
+    }
+  };
   const sendFrames = settings.sendFrames;
   /** 剪出來的球只播放這一段 */
   const clipStart = shot.clip?.start ?? 0;
@@ -214,6 +237,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
       </header>
 
       {videoUrl ? (
+        <div class="player-wrap">
         <video
           ref={videoRef}
           class="player"
@@ -240,6 +264,10 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
             }
           }}
         />
+        {tracer && (
+          <TracerOverlay videoRef={videoRef} shot={shot} tracer={tracer} mode={tracerMode} onDraft={setTracer} onCommit={saveTracer} />
+        )}
+        </div>
       ) : (
         <div class="player placeholder">{error ? "" : "載入影片中…"}</div>
       )}
@@ -268,6 +296,8 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
           </select>
         </label>
       </div>
+
+      {videoUrl && <TracerCard shot={shot} tracer={tracer} mode={tracerMode} onMode={chooseTracerMode} onSave={saveTracer} />}
 
       {shot.source === "library" && (
         <section class="card">
