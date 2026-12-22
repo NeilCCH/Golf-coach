@@ -17,6 +17,11 @@ struct ShotDetailView: View {
     @State private var copiedPrompt = false
     @State private var shareItems: ShareItems?
     @State private var videoSeconds: Double?
+    /// 影片轉正後的寬高，用來把球路線對準畫面
+    @State private var videoSize: CGSize?
+    /// 球路線：拖拉時先改畫面，放開才存檔
+    @State private var tracerDraft: BallTracer?
+    @State private var tracerMode: TracerMode?
     @Environment(\.dismiss) private var dismiss
 
     private var shot: ShotRecord? { store.shot(id: shotID) }
@@ -38,7 +43,15 @@ struct ShotDetailView: View {
         }
         .task(id: shotID) {
             guard let shot else { return }
-            videoSeconds = try? await AVURLAsset(url: store.videoURL(for: shot)).load(.duration).seconds
+            tracerDraft = shot.tracer
+            tracerMode = nil
+            let asset = AVURLAsset(url: store.videoURL(for: shot))
+            videoSeconds = try? await asset.load(.duration).seconds
+            if let track = try? await asset.loadTracks(withMediaType: .video).first,
+               let loaded = try? await track.load(.naturalSize, .preferredTransform) {
+                let oriented = loaded.0.applying(loaded.1)
+                videoSize = CGSize(width: abs(oriented.width), height: abs(oriented.height))
+            }
         }
         .onDisappear { player.pause() }
         .sheet(item: $shareItems) { ActivityView(items: $0.items) }
@@ -49,15 +62,41 @@ struct ShotDetailView: View {
         }
     }
 
+    private func saveTracer(_ tracer: BallTracer?) {
+        tracerDraft = tracer
+        guard var updated = shot else { return }
+        updated.tracer = tracer
+        store.update(updated)
+    }
+
+    private func chooseTracerMode(_ mode: TracerMode?) {
+        tracerMode = mode
+        guard mode != nil else { return }
+        player.pause()
+        // 停在擊球前一點，球還在地上，比較好點
+        if let impact = shot?.metrics?.phases.impact {
+            seek(to: max(0, impact - 0.02))
+        }
+    }
+
     @ViewBuilder
     private func content(_ shot: ShotRecord) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VideoPlayer(player: player)
                     .frame(height: 420)
+                    .overlay {
+                        if let tracer = tracerDraft {
+                            TracerOverlay(player: player, shot: shot, tracer: tracer, videoSize: videoSize, mode: tracerMode,
+                                          onDraft: { tracerDraft = $0 }, onCommit: { saveTracer($0) })
+                        }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 16))
 
                 PlaybackControls(player: player, rate: $rate)
+
+                TracerCard(shot: shot, tracer: tracerDraft, mode: tracerMode,
+                           onMode: { chooseTracerMode($0) }, onSave: { saveTracer($0) })
 
                 infoCard(shot)
 

@@ -140,4 +140,6 @@ struct ShotRecord: Codable, Identifiable, Equatable {
     var clubChecked: Bool?
     var coach: CoachFeedback?
     var coachedAt: Date?
+    /// 球路疊圖：擊球點、球路形狀、落點
+    var tracer: BallTracer?
 }
