@@ -11,6 +11,8 @@ const LOST_AT_TOP = 0.9;
 const MAX_SHIFT = 1;
 /** 軀幹角度超過這個值（幾乎躺平），視為偵測錯誤 */
 const MAX_TILT = 70;
+/** 放寬擊球判斷時，雙手從高處掉下來的時間上限（真實秒數） */
+const FAST_DROP_SECONDS = 0.2;
 
 interface Point {
   x: number;
@@ -119,6 +121,19 @@ export function analyzeSwing(sequence: PoseSequence, timeScale = 1): SwingMetric
     if (y[i] <= low && (i + 1 >= n || y[i + 1] <= low)) {
       iBack = i;
       break;
+    }
+  }
+  // 後方拍攝時擊球的手常比準備姿勢高一些（手往前、往上），回不到 20% 以內。
+  // 放寬到 40%，但必須是下桿那樣很快掉下來（從 60% 掉到 40% 不超過 0.2 秒），才不會把收桿後慢慢放下手當成擊球
+  if (iBack === undefined) {
+    const relaxed = addressY + 0.4 * range;
+    let lastHigh = iUp;
+    for (let i = iUp + 1; i < n; i++) {
+      if (y[i] > high) lastHigh = i;
+      else if (y[i] <= relaxed && (times[i] - times[lastHigh]) * (timeScale > 0 ? timeScale : 1) <= FAST_DROP_SECONDS) {
+        iBack = i;
+        break;
+      }
     }
   }
 

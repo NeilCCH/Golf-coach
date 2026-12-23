@@ -41,6 +41,43 @@ final class SwingAnalyzerTests: XCTestCase {
         return PoseSequence(frames: frames, aspectRatio: 1)
     }
 
+    /// 只指定雙手高度的揮桿：points 是 (秒, 高度)，之間線性內插
+    private func handProfile(_ points: [(Double, Double)], fps: Double = 60) -> PoseSequence {
+        var frames: [PoseFrame] = []
+        let end = points.last!.0
+        var i = 0
+        var t = 0.0
+        while t <= end {
+            let k = max(0, (points.firstIndex { $0.0 > t } ?? points.count) - 1)
+            let (t0, y0) = points[k]
+            let (t1, y1) = points[min(k + 1, points.count - 1)]
+            let handY = t1 > t0 ? y0 + (y1 - y0) * (t - t0) / (t1 - t0) : y0
+            frames.append(PoseFrame(time: t, joints: [
+                .root: JointPoint(x: 0.5, y: 0.45, confidence: 0.9),
+                .neck: JointPoint(x: 0.6, y: 0.61, confidence: 0.9),
+                .leftWrist: JointPoint(x: 0.52, y: handY, confidence: 0.8),
+                .rightWrist: JointPoint(x: 0.54, y: handY, confidence: 0.8),
+            ]))
+            i += 1
+            t = Double(i) / fps
+        }
+        return PoseSequence(frames: frames, aspectRatio: 1)
+    }
+
+    func testFindsImpactWhenHandsStayAboveAddress() throws {
+        // 擊球時雙手只回到準備高度上方 26%（後方拍攝常見），收桿和頂點一樣高並停住到影片結束
+        let m = SwingAnalyzer.analyze(handProfile([(0, 0.3), (0.5, 0.3), (1.4, 0.8), (1.7, 0.43), (2.2, 0.8), (3.2, 0.8)]))
+        XCTAssertEqual(try XCTUnwrap(m.phases.top), 1.4, accuracy: 0.1)
+        XCTAssertEqual(try XCTUnwrap(m.phases.impact), 1.7, accuracy: 0.05)
+        XCTAssertEqual(m.issues, [])
+    }
+
+    func testSlowlyLoweredHandsAreNotImpact() {
+        // 舉高後慢慢放下（1.2 秒才掉到一半），不是擊球
+        let m = SwingAnalyzer.analyze(handProfile([(0, 0.3), (0.5, 0.3), (1.4, 0.8), (2.0, 0.8), (3.2, 0.5), (3.4, 0.5)]))
+        XCTAssertNil(m.phases.impact)
+    }
+
     func testRecordsAddressPosture() throws {
         let m = SwingAnalyzer.analyze(syntheticSwing(torsoTiltDegrees: 0, stance: 1.3))
         XCTAssertEqual(try XCTUnwrap(m.addressStance), 1.3, accuracy: 0.01)

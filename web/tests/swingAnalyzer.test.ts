@@ -32,7 +32,38 @@ function syntheticSwing({ fps = 60, tiltDeg = 35, dropWristEvery = 0, stretch = 
   return { frames, aspectRatio: 1 };
 }
 
+/** 只指定雙手高度的揮桿：points 是 [秒, 高度]，之間線性內插 */
+function handProfile(points: [number, number][], fps = 60): PoseSequence {
+  const frames: PoseFrame[] = [];
+  const end = points[points.length - 1][0];
+  for (let i = 0; i / fps <= end; i++) {
+    const t = i / fps;
+    const k = Math.max(0, points.findIndex(([pt]) => pt > t) - 1);
+    const [t0, y0] = points[k];
+    const [t1, y1] = points[Math.min(k + 1, points.length - 1)];
+    const handY = t1 > t0 ? y0 + ((y1 - y0) * (t - t0)) / (t1 - t0) : y0;
+    const root: JointPoint = { x: 0.5, y: 0.45, confidence: 0.9 };
+    const neck: JointPoint = { x: 0.6, y: 0.61, confidence: 0.9 };
+    frames.push({ time: t, joints: { root, neck, leftWrist: { x: 0.52, y: handY, confidence: 0.8 }, rightWrist: { x: 0.54, y: handY, confidence: 0.8 } } });
+  }
+  return { frames, aspectRatio: 1 };
+}
+
 describe("analyzeSwing", () => {
+  it("finds impact when the hands stay a little above address (down the line)", () => {
+    // 擊球時雙手只回到準備高度上方 26%（真實影片常見），收桿和頂點一樣高並停住到影片結束
+    const m = analyzeSwing(handProfile([[0, 0.3], [0.5, 0.3], [1.4, 0.8], [1.7, 0.43], [2.2, 0.8], [3.2, 0.8]]));
+    expect(Math.abs(m.phases.top! - 1.4)).toBeLessThan(0.1);
+    expect(Math.abs(m.phases.impact! - 1.7)).toBeLessThan(0.05);
+    expect(m.issues).toEqual([]);
+  });
+
+  it("does not take slowly lowered hands after the finish as impact", () => {
+    // 舉高後慢慢放下（1.2 秒才掉到一半），不是擊球
+    const m = analyzeSwing(handProfile([[0, 0.3], [0.5, 0.3], [1.4, 0.8], [2.0, 0.8], [3.2, 0.5], [3.4, 0.5]]));
+    expect(m.phases.impact).toBeUndefined();
+  });
+
   it("finds phases and tempo", () => {
     const m = analyzeSwing(syntheticSwing());
     expect(hasSwing(m)).toBe(true);

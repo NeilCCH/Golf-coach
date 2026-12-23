@@ -178,7 +178,21 @@ enum SwingAnalyzer {
         let high = addressY + 0.6 * range
         let low = addressY + 0.2 * range
         guard let iUp = (addressIndex..<n).first(where: { y[$0] > high }) else { return metrics }
-        let iBack = ((iUp + 1)..<max(iUp + 1, n)).first(where: { i in y[i] <= low && (i + 1 >= n || y[i + 1] <= low) })
+        var iBack = ((iUp + 1)..<max(iUp + 1, n)).first(where: { i in y[i] <= low && (i + 1 >= n || y[i + 1] <= low) })
+        // 後方拍攝時擊球的手常比準備姿勢高一些（手往前、往上），回不到 20% 以內。
+        // 放寬到 40%，但必須是下桿那樣很快掉下來（從 60% 掉到 40% 不超過 0.2 秒），才不會把收桿後慢慢放下手當成擊球
+        if iBack == nil {
+            let relaxed = addressY + 0.4 * range
+            var lastHigh = iUp
+            for i in (iUp + 1)..<max(iUp + 1, n) {
+                if y[i] > high {
+                    lastHigh = i
+                } else if y[i] <= relaxed && (times[i] - times[lastHigh]) * scale <= 0.2 {
+                    iBack = i
+                    break
+                }
+            }
+        }
 
         // 上桿頂點：頂點附近常是一段高原（手出框時更明顯），取高原中間
         let top = plateauCenter(y, iUp..<(iBack ?? n), tolerance: 0.03 * range)
