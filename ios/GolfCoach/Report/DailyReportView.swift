@@ -9,6 +9,8 @@ struct DailyReportView: View {
     @State private var day: Date?
     @State private var copied = false
     @State private var pdfURL: URL?
+    /// 分享用的報告圖片（Line 收到的是圖，不是一大段文字）
+    @State private var shareImage: SharedImage?
 
     private var days: [Date] { DailyReport.practiceDays(shots: store.shots, sims: sims.sessions) }
 
@@ -55,6 +57,9 @@ struct DailyReportView: View {
         .onChange(of: day) { _, _ in copied = false }
         .sheet(item: Binding(get: { pdfURL.map(IdentifiedURL.init) }, set: { pdfURL = $0?.url })) { item in
             ActivityView(items: [item.url])
+        }
+        .sheet(item: $shareImage) { item in
+            ActivityView(items: [item.image])
         }
     }
 
@@ -120,8 +125,10 @@ struct DailyReportView: View {
 
     private func actions(_ report: DailyReport) -> some View {
         VStack(spacing: 10) {
-            ShareLink(item: report.text) {
-                Text("分享（Line 等）")
+            Button {
+                shareImage = ReportShareImage.make(report).map(SharedImage.init)
+            } label: {
+                Text("分享圖片（Line 等）")
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(RoundedRectangle(cornerRadius: 14).fill(Theme.brand))
@@ -529,6 +536,11 @@ enum ReportFormat {
         if let v = c.video { parts.append("影片 \(v.count) 支") }
         return parts.joined(separator: "・")
     }
+}
+
+struct SharedImage: Identifiable {
+    let id = UUID()
+    let image: UIImage
 }
 
 struct IdentifiedURL: Identifiable {

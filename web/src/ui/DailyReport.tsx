@@ -19,6 +19,7 @@ import type { SimSession } from "../sim/types";
 import { settings } from "../storage/db";
 import type { ShotRecord } from "../types";
 import { ClubArt } from "./ClubArt";
+import { reportImageFile } from "../report/shareImage";
 import { SaveTaskButton, type TaskActions } from "./Tasks";
 
 interface Props {
@@ -66,10 +67,33 @@ export function DailyReport({ day: wanted, shots, simSessions, taskActions }: Pr
       () => setNote("無法複製，請改用分享。"),
     );
   };
+  /** 分享成圖片：Line 收到的是一張設計好的報告圖，不是一大段文字 */
+  const [sharing, setSharing] = useState(false);
   const share = async () => {
+    if (!report) return;
     setNote(undefined);
-    if (navigator.share) await navigator.share({ title: `練習報告 ${day}`, text: text() }).catch(() => undefined);
-    else await copy();
+    setSharing(true);
+    try {
+      const file = await reportImageFile(report);
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: `練習報告 ${day}` }).catch(() => undefined);
+      } else {
+        // 不能直接分享檔案的瀏覽器：存成圖片，再從相簿或下載傳到 Line
+        const url = URL.createObjectURL(file);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = file.name;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        setNote("已存成圖片，可以從相簿或下載資料夾傳到 Line。");
+      }
+    } catch {
+      setNote("圖片產生失敗，請改用「複製文字」。");
+    } finally {
+      setSharing(false);
+    }
   };
 
   if (!report || !day) {
@@ -121,7 +145,7 @@ export function DailyReport({ day: wanted, shots, simSessions, taskActions }: Pr
           ))}
           <Menu report={report} />
 
-          <button type="button" class="button primary rp-share" onClick={share}>分享（Line 等）</button>
+          <button type="button" class="button primary rp-share" onClick={share} disabled={sharing}>{sharing ? "產生圖片中…" : "分享圖片（Line 等）"}</button>
           <div class="grid2">
             <button type="button" class="button" onClick={copy}>複製文字</button>
             <button type="button" class="button" onClick={() => print()}>存成 PDF</button>
