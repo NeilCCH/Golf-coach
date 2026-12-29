@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { exportTracerVideo } from "../tracer/exportVideo";
 import type { RefObject } from "preact";
 import type { ShotRecord } from "../types";
 import {
@@ -193,5 +194,68 @@ export function TracerCard({ shot, tracer, mode, onMode, onSave }: CardProps) {
         }}>移除球路線</button>
       </div>
     </section>
+  );
+}
+
+/** 匯出帶球路線的影片，分享到 IG／Threads／Line */
+export function ExportTracerVideo({ shot, tracer, video }: { shot: ShotRecord; tracer: Tracer; video: Blob }) {
+  const [progress, setProgress] = useState<number>();
+  const [note, setNote] = useState<string>();
+  const [file, setFile] = useState<File>();
+  const abort = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => setFile(undefined), [shot.id, tracer, shot.metrics?.phases.impact]);
+
+  const run = async () => {
+    setNote(undefined);
+    setFile(undefined);
+    abort.current = new AbortController();
+    setProgress(0);
+    try {
+      const out = await exportTracerVideo({ shot, tracer, video, onProgress: setProgress, signal: abort.current.signal });
+      setFile(out);
+      await deliver(out);
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setNote(e instanceof Error ? e.message : "匯出失敗");
+    } finally {
+      setProgress(undefined);
+    }
+  };
+  const deliver = async (f: File) => {
+    if (navigator.canShare?.({ files: [f] })) {
+      // 錄完之後手機可能不認為這是使用者剛點的動作，分享被拒時改由下面的按鈕再點一次
+      await navigator.share({ files: [f] }).catch((e: Error) => {
+        if (e.name !== "AbortError") setNote("影片已完成，請按「分享影片」。");
+      });
+      return;
+    }
+    const url = URL.createObjectURL(f);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = f.name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    setNote("影片已存好，可以從相簿或下載資料夾分享到 IG、Threads、Line。");
+  };
+
+  return (
+    <div class="tracer-export">
+      {progress !== undefined ? (
+        <div class="progress" role="status">
+          <span>錄製帶球路線的影片… {Math.round(progress * 100)}%</span>
+          <progress value={progress} max={1} />
+          <small class="muted">錄影和影片一樣長，請停在這一頁。</small>
+          <button type="button" class="button" onClick={() => abort.current?.abort()}>取消</button>
+        </div>
+      ) : (
+        <button type="button" class="button primary" onClick={() => void run()}>匯出帶球路線的影片</button>
+      )}
+      {file && progress === undefined && (
+        <button type="button" class="button" onClick={() => void deliver(file)}>分享影片</button>
+      )}
+      {note && <p class="muted small" role="status">{note}</p>}
+    </div>
   );
 }

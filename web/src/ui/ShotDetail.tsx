@@ -33,7 +33,7 @@ import { clubKind, clubKindLabel, clubMismatch } from "../analysis/clubGuess";
 import { effectiveTempo, isTempoIssue, MIN_PAIRS, tempoCorrection, shotTempoLines, tempoHistoryLines, validDeviceTempo, withEffectiveTempo, type EffectiveTempo } from "../analysis/tempo";
 import { estimateSpeed, linkableSessions, TORSO_METERS, type SpeedEstimate } from "../speed/estimate";
 import { ensureDuration } from "./videoDuration";
-import { TracerCard, TracerOverlay, type TracerMode } from "./Tracer";
+import { ExportTracerVideo, TracerCard, TracerOverlay, type TracerMode } from "./Tracer";
 import type { Tracer } from "../tracer/tracer";
 import type { DeviceTempo, SimLink } from "../types";
 
@@ -298,6 +298,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
       </div>
 
       {videoUrl && <TracerCard shot={shot} tracer={tracer} mode={tracerMode} onMode={chooseTracerMode} onSave={saveTracer} />}
+      {blob && tracer && !tracerMode && <ExportTracerVideo shot={shot} tracer={tracer} video={blob} />}
 
       {shot.source === "library" && (
         <section class="card">

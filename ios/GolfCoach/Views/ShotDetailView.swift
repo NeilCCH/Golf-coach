@@ -22,6 +22,8 @@ struct ShotDetailView: View {
     /// 球路線：拖拉時先改畫面，放開才存檔
     @State private var tracerDraft: BallTracer?
     @State private var tracerMode: TracerMode?
+    @State private var exportingTracer = false
+    @State private var tracerVideo: IdentifiedURL?
     @Environment(\.dismiss) private var dismiss
 
     private var shot: ShotRecord? { store.shot(id: shotID) }
@@ -55,6 +57,7 @@ struct ShotDetailView: View {
         }
         .onDisappear { player.pause() }
         .sheet(item: $shareItems) { ActivityView(items: $0.items) }
+        .sheet(item: $tracerVideo) { ActivityView(items: [$0.url]) }
         .alert("發生問題", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("好", role: .cancel) {}
         } message: {
@@ -67,6 +70,21 @@ struct ShotDetailView: View {
         guard var updated = shot else { return }
         updated.tracer = tracer
         store.update(updated)
+    }
+
+    private func exportTracerVideo(_ shot: ShotRecord, tracer: BallTracer) {
+        player.pause()
+        exportingTracer = true
+        let source = store.videoURL(for: shot)
+        Task {
+            defer { exportingTracer = false }
+            do {
+                let url = try await TracerVideoExporter.export(shot: shot, tracer: tracer, source: source)
+                tracerVideo = IdentifiedURL(url: url)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func chooseTracerMode(_ mode: TracerMode?) {
@@ -97,6 +115,22 @@ struct ShotDetailView: View {
 
                 TracerCard(shot: shot, tracer: tracerDraft, mode: tracerMode,
                            onMode: { chooseTracerMode($0) }, onSave: { saveTracer($0) })
+
+                // 匯出帶球路線的影片，分享到 IG、Threads、Line
+                if let tracer = tracerDraft, tracerMode == nil {
+                    if exportingTracer {
+                        ProgressView { Text("匯出帶球路線的影片中…") }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    } else {
+                        Button {
+                            exportTracerVideo(shot, tracer: tracer)
+                        } label: {
+                            Label("匯出帶球路線的影片", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
 
                 infoCard(shot)
 

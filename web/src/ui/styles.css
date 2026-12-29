@@ -633,3 +633,4 @@ button.hero { border: 0; width: 100%; text-align: left; cursor: pointer; font: i
 .tracer-actions { margin-top: 10px; }
 .tracer-actions .button { width: auto; flex: 1 1 40%; }
 .tracer-remove { color: #a3271e; border-color: #a3271e; }
+.tracer-export { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
