@@ -297,7 +297,7 @@ export function ShotDetail({ shot, actions, simSessions, videoShots }: Props) {
         </label>
       </div>
 
-      {videoUrl && <TracerCard shot={shot} tracer={tracer} mode={tracerMode} onMode={chooseTracerMode} onSave={saveTracer} />}
+      {videoUrl && <TracerCard shot={shot} tracer={tracer} mode={tracerMode} onMode={chooseTracerMode} onSave={saveTracer} video={blob} />}
       {blob && tracer && !tracerMode && <ExportTracerVideo shot={shot} tracer={tracer} video={blob} />}
 
       {shot.source === "library" && (

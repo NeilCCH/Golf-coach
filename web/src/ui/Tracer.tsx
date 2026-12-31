@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { exportTracerVideo } from "../tracer/exportVideo";
+import { locateBall } from "../tracer/grabFrames";
 import type { RefObject } from "preact";
 import type { ShotRecord } from "../types";
 import {
@@ -129,20 +130,49 @@ interface CardProps {
   mode?: TracerMode;
   onMode: (m: TracerMode | undefined) => void;
   onSave: (t: Tracer | undefined) => void;
+  /** 影片檔，自動找球用 */
+  video?: Blob;
 }
 
 /** 球路設定：球的位置、球路形狀、高度、落點 */
-export function TracerCard({ shot, tracer, mode, onMode, onSave }: CardProps) {
+export function TracerCard({ shot, tracer, mode, onMode, onSave, video }: CardProps) {
   const sim = simHasFlight(shot.simLink);
+  const [finding, setFinding] = useState(false);
+  const [found, setFound] = useState<string>();
+  useEffect(() => setFound(undefined), [shot.id]);
+
+  /** 從影片自動找球；找不到就請球友在影片上點 */
+  const autoBall = async (base: Tracer) => {
+    onMode(undefined);
+    setFinding(true);
+    setFound(undefined);
+    let ball: Point | undefined;
+    try {
+      if (video) ball = await locateBall(shot, video);
+    } catch {
+      ball = undefined;
+    }
+    setFinding(false);
+    if (ball) {
+      onSave({ ...base, ball: { x: ball.x, y: ball.y } });
+      setFound("已從影片自動找到球的位置。位置不對可以按「移動球的位置」調整。");
+    } else {
+      onSave(base);
+      onMode("ball");
+      setFound(shot.metrics?.phases.impact === undefined
+        ? "還沒分析出擊球時間，沒辦法自動找球，請在影片上點一下球的位置。"
+        : "影片裡沒找到球（可能被桿頭或腳擋住、或球太小），請在影片上點一下球的位置。");
+    }
+  };
+
   if (!tracer) {
     return (
       <section class="card tracer-card">
         <h2>球路線</h2>
-        <p class="muted small">在影片上畫出球飛出去的線，從擊球那一刻開始。</p>
-        <button type="button" class="button" onClick={() => {
-          onSave(defaultTracer(shot));
-          onMode("ball");
-        }}>加上球路線</button>
+        <p class="muted small">自動從影片找出球的位置，從擊球那一刻開始畫出球飛出去的線。</p>
+        <button type="button" class="button" disabled={finding} onClick={() => void autoBall(defaultTracer(shot))}>
+          {finding ? "找球中…" : "加上球路線"}
+        </button>
       </section>
     );
   }
@@ -152,6 +182,7 @@ export function TracerCard({ shot, tracer, mode, onMode, onSave }: CardProps) {
   return (
     <section class="card tracer-card">
       <h2>球路線</h2>
+      {found && <p class="muted small" role="status">{found}</p>}
       {mode === "ball" && <p class="notice small" role="status">在影片上點一下球的位置（擊球前那一格最準），可以拖著微調。</p>}
       {mode === "land" && <p class="notice small" role="status">在影片上拖拉紅圈，放到球落下的位置。</p>}
       {sim && (
@@ -184,6 +215,11 @@ export function TracerCard({ shot, tracer, mode, onMode, onSave }: CardProps) {
         <button type="button" class={`button${mode === "ball" ? " primary" : ""}`} onClick={() => onMode(mode === "ball" ? undefined : "ball")}>
           {mode === "ball" ? "完成" : "移動球的位置"}
         </button>
+        {video && (
+          <button type="button" class="button" disabled={finding} onClick={() => void autoBall({ ...tracer, land: undefined })}>
+            {finding ? "找球中…" : "自動找球"}
+          </button>
+        )}
         <button type="button" class={`button${mode === "land" ? " primary" : ""}`} onClick={() => onMode(mode === "land" ? undefined : "land")}>
           {mode === "land" ? "完成" : "拖拉落點"}
         </button>
