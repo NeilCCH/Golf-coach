@@ -114,7 +114,8 @@ struct ShotDetailView: View {
                 PlaybackControls(player: player, rate: $rate)
 
                 TracerCard(shot: shot, tracer: tracerDraft, mode: tracerMode,
-                           onMode: { chooseTracerMode($0) }, onSave: { saveTracer($0) })
+                           onMode: { chooseTracerMode($0) }, onSave: { saveTracer($0) },
+                           videoURL: store.videoURL(for: shot))
 
                 // 匯出帶球路線的影片，分享到 IG、Threads、Line
                 if let tracer = tracerDraft, tracerMode == nil {

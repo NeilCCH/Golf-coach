@@ -93,26 +93,59 @@ struct TracerCard: View {
     let mode: TracerMode?
     var onMode: (TracerMode?) -> Void
     var onSave: (BallTracer?) -> Void
+    /// 影片檔，自動找球用
+    var videoURL: URL?
+
+    @State private var finding = false
+    @State private var found: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("球路線", systemImage: "scribble.variable").font(.headline)
+            if let found {
+                Text(found).font(.footnote).foregroundStyle(.secondary)
+            }
             if let tracer {
                 editor(tracer)
             } else {
-                Text("在影片上畫出球飛出去的線，從擊球那一刻開始。")
+                Text("自動從影片找出球的位置，從擊球那一刻開始畫出球飛出去的線。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Button {
-                    onSave(TracerMath.defaultTracer(for: shot))
-                    onMode(.ball)
+                    autoBall(TracerMath.defaultTracer(for: shot))
                 } label: {
-                    Label("加上球路線", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44)
+                    Label(finding ? "找球中…" : "加上球路線", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
+                .disabled(finding)
             }
         }
+        .onChange(of: shot.id) { found = nil }
         .padding()
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// 從影片自動找球；找不到就請球友在影片上點
+    private func autoBall(_ base: BallTracer) {
+        onMode(nil)
+        finding = true
+        found = nil
+        Task {
+            var point: TracerPoint?
+            if let videoURL { point = await BallFinder.locate(shot: shot, videoURL: videoURL) }
+            finding = false
+            if let point {
+                var t = base
+                t.ball = point
+                onSave(t)
+                found = "已從影片自動找到球的位置。位置不對可以按「移動球的位置」調整。"
+            } else {
+                onSave(base)
+                onMode(.ball)
+                found = shot.metrics?.phases.impact == nil
+                    ? "還沒分析出擊球時間，沒辦法自動找球，請在影片上點一下球的位置。"
+                    : "影片裡沒找到球（可能被桿頭或腳擋住、或球太小），請在影片上點一下球的位置。"
+            }
+        }
     }
 
     @ViewBuilder
@@ -162,6 +195,17 @@ struct TracerCard: View {
         HStack {
             modeButton(mode == .ball ? "完成" : "移動球的位置", on: mode == .ball) { onMode(mode == .ball ? nil : .ball) }
             modeButton(mode == .land ? "完成" : "拖拉落點", on: mode == .land) { onMode(mode == .land ? nil : .land) }
+        }
+        if videoURL != nil {
+            Button {
+                var t = tracer
+                t.land = nil
+                autoBall(t)
+            } label: {
+                Text(finding ? "找球中…" : "自動找球").frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.bordered)
+            .disabled(finding)
         }
         HStack {
             if tracer.land != nil {
